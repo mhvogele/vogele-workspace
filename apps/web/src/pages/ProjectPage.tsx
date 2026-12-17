@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { Level, Project } from '@vw/sdk/shared';
+import type { PresenceViewer } from '@vw/sdk/web';
 import { ErrorNote, Spinner, Tabs, useLoad } from '@vw/ui';
 import { api, client } from '../api';
 import { webModule, webModules } from '../modules';
@@ -58,6 +59,7 @@ export function ProjectPage() {
           navigate={(s) => nav(`/p/${p.slug}/${mod.id}${s ? `/${s}` : ''}`)}
           aiEnabled={d.aiEnabled}
           toast={toast}
+          presence={(resource, o = {}) => api.post<{ viewers: PresenceViewer[] }>(`/api/projects/${p.id}/presence`, { resource: `${mod.id}:${resource}`, editing: !!o.editing, leave: !!o.leave }).then((r) => r.viewers)}
         />
       ) : tabs.length === 0 ? (
         <p className="muted">In diesem Projekt ist noch nichts für Sie freigegeben.</p>

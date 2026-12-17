@@ -42,6 +42,9 @@ export const formInput = z.object({
   /** Antworten nach so vielen Tagen automatisch löschen (0 = nie) */
   retentionDays: z.number().int().min(0).max(3650).default(365)
 });
+/** Inhalt eines Fragebogens (ohne Link-Einstellungen) */
+export type FormContent = z.infer<typeof formInput>;
+
 export type FormInput = z.infer<typeof formInput>;
 
 export type Answer = string | string[] | number | boolean | null;

@@ -34,7 +34,15 @@ export interface ModuleViewProps {
   /** Ist Claude in diesem Projekt verfügbar? */
   aiEnabled: boolean;
   toast(msg: string): void;
+  /**
+   * Anwesenheit melden: „ich habe <resource> offen“ (z. B. 'note:abc'; das Modul-Präfix ergänzt die Shell).
+   * Gibt zurück, wer sonst gerade da ist. Mit `leave` abmelden.
+   */
+  presence(resource: string, opts?: { editing?: boolean; leave?: boolean }): Promise<PresenceViewer[]>;
 }
+
+/** Eine andere Person, die gerade denselben Datensatz offen hat. */
+export interface PresenceViewer { key: string; name: string; kind: 'user' | 'guest'; editing: boolean; since: string }
 
 export interface PublicViewProps {
   /** API mit Basis `/api/public/m/<moduleId>` */

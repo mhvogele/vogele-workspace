@@ -2,14 +2,14 @@
  * Gemeinsame Bausteine der Oberfläche im VOGELE-Look.
  * Shell und Module benutzen nur diese Bausteine, damit alles gleich aussieht.
  */
-import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type Ref, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 
 /** Farben aus der Palette „SB 2026“ (auch für Projekte) */
 export const PALETTE = ['#2d3f54', '#004c94', '#3c93fa', '#028183', '#1dbd8e', '#73cc80'];
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
-export function Button({ variant = 'default', busy, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'ghost' | 'danger'; busy?: boolean }) {
+export function Button({ variant = 'default', busy, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> } & { variant?: 'default' | 'primary' | 'ghost' | 'danger'; busy?: boolean }) {
   return (
     <button {...rest} disabled={rest.disabled || busy} className={cx('btn', `btn-${variant}`, busy && 'is-busy', className)}>
       {children}
@@ -179,3 +179,7 @@ export function Markdown({ text }: { text: string }) {
   if (list) out.push('</ul>');
   return <div className="md" dangerouslySetInnerHTML={{ __html: out.join('') }} />;
 }
+
+export { DialogProvider, useDialog, ConflictHint, type Dialogs } from './dialogs';
+export { usePresence, PresenceBar, type Viewer } from './presence';
+export { HistoryPanel, type RevisionInfo } from './history';

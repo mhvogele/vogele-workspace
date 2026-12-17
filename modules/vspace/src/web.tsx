@@ -4,7 +4,7 @@
  */
 import { useRef, useState } from 'react';
 import { defineWebModule, type ApiClient, type ModuleViewProps } from '@vw/sdk/web';
-import { Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, FileButton, Input, Modal, Select, Spinner, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
+import { useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, FileButton, Input, Modal, Select, Spinner, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
 import type { DeckInput, Station } from './config';
 
 interface Deck extends DeckInput {
@@ -19,10 +19,11 @@ function VspaceView(props: ModuleViewProps) {
   const decks = useLoad(() => api.get<Deck[]>('/decks'));
   const info = useLoad(() => api.get<Info>('/info'));
   const [creating, setCreating] = useState(false);
+  const [round, setRound] = useState(0);
   const manage = level === 'manage';
   const current = decks.data?.find((d) => d.id === subpath);
   if (decks.loading && !decks.data) return <Spinner />;
-  if (current && manage && info.data) return <DeckEditor key={current.id} deck={current} info={info.data} {...props} onChange={decks.reload} />;
+  if (current && manage && info.data) return <DeckEditor key={`${current.id}-${round}`} deck={current} info={info.data} {...props} onChange={decks.reload} onReset={async () => { await decks.reload(); setRound((x) => x + 1); }} />;
   if (current) return <DeckWatch deck={current} onBack={() => navigate('')} />;
   return (
     <div className="stack">
@@ -73,12 +74,14 @@ function DeckWatch({ deck, onBack }: { deck: Deck; onBack: () => void }) {
 
 const TEXT_HINT = "Erlaubt: <b>fett</b>, <em>kursiv</em>, <span class='l'>light</span>, <br> für Zeilenumbruch.";
 
-function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange }: ModuleViewProps & { deck: Deck; info: Info; onChange: () => void }) {
+function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onReset, presence }: ModuleViewProps & { deck: Deck; info: Info; onChange: () => void; onReset: () => Promise<void> }) {
+  const dialog = useDialog();
   const [d, setD] = useState<DeckInput>(() => ({ title: deck.title, clientName: deck.clientName, anlass: deck.anlass, datum: deck.datum, duration: deck.duration, contact: deck.contact, feedbackTo: deck.feedbackTo, logo: deck.logo, stations: deck.stations }));
   const [open, setOpen] = useState<number | null>(null);
   const [frameKey, setFrameKey] = useState(0);
-  const [panel, setPanel] = useState<'share' | 'claude' | null>(null);
+  const [panel, setPanel] = useState<'share' | 'claude' | 'history' | null>(null);
   const dirty = JSON.stringify(d) !== JSON.stringify({ title: deck.title, clientName: deck.clientName, anlass: deck.anlass, datum: deck.datum, duration: deck.duration, contact: deck.contact, feedbackTo: deck.feedbackTo, logo: deck.logo, stations: deck.stations });
+  const viewers = usePresence(presence, `deck:${deck.id}`, dirty);
   const save = useAction(async () => { await api.put(`/decks/${deck.id}`, { ...d, baseUpdatedAt: deck.updatedAt }); toast('Gespeichert'); setFrameKey((k) => k + 1); onChange(); });
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); onChange(); });
   const setS = (i: number, s: Partial<Station>) => setD({ ...d, stations: d.stations.map((x, j) => (j === i ? ({ ...x, ...s } as Station) : x)) });
@@ -104,11 +107,14 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange }: M
         <div className="row">
           {aiEnabled && <Button onClick={() => setPanel('claude')}>Mit Claude entwerfen</Button>}
           <Button onClick={() => setPanel('share')}>Teilen</Button>
+          <Button variant="ghost" onClick={() => setPanel('history')}>Verlauf</Button>
           <a className="btn" href={deck.exportUrl}>Export (ZIP)</a>
           <Button variant="primary" busy={save.busy} disabled={!dirty} onClick={() => save.run()}>Speichern</Button>
         </div>
       </div>
+      <PresenceBar viewers={viewers} />
       <ErrorNote error={save.error || act.error} />
+      <ConflictHint error={save.error} onReload={onReset} />
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(360px, 460px) minmax(0, 1fr)', gap: 24, alignItems: 'start' }}>
         <div className="stack">
           <Card title="Rahmen">
@@ -166,10 +172,19 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange }: M
           <p className="small muted">Raum, Animation, Ton und Navigation kommen unverändert aus dem V-SPACE-Framework {info.framework.version}. Hier ändern Sie nur die Inhalte.</p>
         </div>
       </div>
+      {panel === 'history' && (
+        <HistoryPanel<DeckInput>
+          load={() => api.get(`/decks/${deck.id}/history`)}
+          loadOne={(rid) => api.get(`/decks/${deck.id}/history/${rid}`)}
+          preview={(x) => <><b>{x.title}</b> · {x.clientName}{'\n\n'}{x.stations.map((st, i) => `${i + 1}. ${'kicker' in st && st.kicker ? st.kicker : st.type}`).join('\n')}</>}
+          canRestore
+          onRestore={async (rid) => { await api.post(`/decks/${deck.id}/restore/${rid}`, { baseUpdatedAt: deck.updatedAt }); toast('Fassung wiederhergestellt'); await onReset(); }}
+          onClose={() => setPanel(null)} />
+      )}
       {panel === 'share' && <SharePanel deck={deck} api={api} onClose={() => setPanel(null)} act={act.run} />}
       {panel === 'claude' && <ClaudePanel deck={deck} api={api} onClose={() => setPanel(null)} onApply={(stations) => { setD({ ...d, stations }); setPanel(null); toast('Entwurf übernommen – prüfen und speichern'); }} />}
       {/* Löschen bewusst unten und abgesetzt */}
-      <div><Button variant="danger" onClick={() => act.run(async () => { if (confirm('Präsentation löschen?')) { await api.del(`/decks/${deck.id}`); navigate(''); } })}>Präsentation löschen</Button>
+      <div><Button variant="danger" onClick={() => act.run(async () => { if (await dialog.confirm('Präsentation löschen?', { danger: true })) { await api.del(`/decks/${deck.id}`); navigate(''); } })}>Präsentation löschen</Button>
         <Button variant="ghost" onClick={() => act.run(async () => { const c = await api.post<Deck>(`/decks/${deck.id}/duplicate`); navigate(c.id); })}>Duplizieren</Button></div>
     </div>
   );

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { defineWebModule, type ApiClient, type ModuleViewProps } from '@vw/sdk/web';
 import { allows } from '@vw/sdk/shared';
-import { Badge, Button, Card, Check, Empty, ErrorNote, Field, FileButton, Input, Modal, Spinner, TextArea, fmtDate, fmtSize, useAction, useLoad } from '@vw/ui';
+import { useDialog, Badge, Button, Card, Check, Empty, ErrorNote, Field, FileButton, Input, Modal, Spinner, TextArea, fmtDate, fmtSize, useAction, useLoad } from '@vw/ui';
 import { renderPdf } from './pdf';
 
 interface Version { id: string; number: number; fileName: string; mime: string; size: number; sha256: string; note: string; createdByName: string; createdAt: string; url: string }
@@ -68,6 +68,7 @@ function CreateItem({ api, onClose, onDone }: { api: ApiClient; onClose: () => v
 }
 
 function ItemView({ id, api, level, principal, navigate, toast, onChange }: ModuleViewProps & { id: string; onChange: () => void }) {
+  const dialog = useDialog();
   const item = useLoad(() => api.get<ItemFull>(`/items/${id}`), [id]);
   const [versionId, setVersionId] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -85,10 +86,10 @@ function ItemView({ id, api, level, principal, navigate, toast, onChange }: Modu
         <div className="row"><Button variant="ghost" onClick={() => navigate('')}>← Alle Freigaben</Button><h2 style={{ margin: 0 }}>{it.title}</h2><Badge tone={STATUS[it.status][1]}>{STATUS[it.status][0]}</Badge>{it.archived && <Badge tone="off">archiviert</Badge>}</div>
         {manage && (
           <div className="row">
-            <FileButton accept={ACCEPT} busy={act.busy} onFiles={(f) => act.run(async () => { const note = prompt('Notiz zur neuen Version (optional)') ?? ''; await api.upload(`/items/${it.id}/versions`, f, { note }); setVersionId(null); toast('Neue Version hochgeladen'); })}>Neue Version</FileButton>
+            <FileButton accept={ACCEPT} busy={act.busy} onFiles={(f) => act.run(async () => { const note = await dialog.prompt('Notiz zur neuen Version', { optional: true, label: 'Notiz (optional)', ok: 'Hochladen' }); if (note === null) return; await api.upload(`/items/${it.id}/versions`, f, { note }); setVersionId(null); toast('Neue Version hochgeladen'); })}>Neue Version</FileButton>
             <a className="btn btn-ghost" href={api.url(`/items/${it.id}/protocol.txt`)}>Protokoll</a>
             <Button variant="ghost" onClick={() => act.run(() => api.patch(`/items/${it.id}`, { archived: !it.archived }))}>{it.archived ? 'Wiederherstellen' : 'Archivieren'}</Button>
-            {!it.decisions.length && <Button variant="danger" onClick={() => act.run(async () => { if (confirm('Freigabe mit allen Versionen löschen?')) { await api.del(`/items/${it.id}`); navigate(''); } })}>Löschen</Button>}
+            {!it.decisions.length && <Button variant="danger" onClick={() => act.run(async () => { if (await dialog.confirm('Freigabe mit allen Versionen löschen?', { danger: true })) { await api.del(`/items/${it.id}`); navigate(''); } })}>Löschen</Button>}
           </div>
         )}
       </div>

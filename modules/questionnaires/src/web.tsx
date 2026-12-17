@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { defineWebModule, type ApiClient, type ModuleViewProps, type PublicViewProps } from '@vw/sdk/web';
 import { allows, newId } from '@vw/sdk/shared';
-import { Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, Input, Modal, Select, Spinner, Tabs, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
+import { useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, Input, Modal, Select, Spinner, Tabs, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
 import { QUESTION_TYPES, type Question, type QuestionType } from './schema';
 
 interface Form {
@@ -68,7 +68,8 @@ function CreateDialog({ api, aiEnabled, onClose, onCreate, busy }: { api: ApiCli
   );
 }
 
-function FormAdmin({ form, api, navigate, toast, onChange }: ModuleViewProps & { form: Form; onChange: () => void }) {
+function FormAdmin({ form, api, navigate, toast, onChange, presence }: ModuleViewProps & { form: Form; onChange: () => void | Promise<void> }) {
+  const [round, setRound] = useState(0);
   const [tab, setTab] = useState<'fragen' | 'teilen' | 'antworten'>('fragen');
   return (
     <div className="stack">
@@ -76,22 +77,27 @@ function FormAdmin({ form, api, navigate, toast, onChange }: ModuleViewProps & {
         <div className="row"><Button variant="ghost" onClick={() => navigate('')}>← Alle Fragebögen</Button><h2 style={{ margin: 0 }}>{form.title}</h2><Badge tone={STATUS[form.status][1]}>{STATUS[form.status][0]}</Badge></div>
       </div>
       <Tabs value={tab} onChange={setTab} items={[{ id: 'fragen', label: 'Fragen' }, { id: 'teilen', label: 'Teilen' }, { id: 'antworten', label: `Antworten (${form.responses ?? 0})` }]} />
-      {tab === 'fragen' && <Builder form={form} api={api} toast={toast} onSaved={onChange} onDeleted={() => { navigate(''); onChange(); }} />}
+      {tab === 'fragen' && <Builder key={round} form={form} api={api} presence={presence} toast={toast} onSaved={onChange} onReset={async () => { await onChange(); setRound((x) => x + 1); }} onDeleted={() => { navigate(''); void onChange(); }} />}
       {tab === 'teilen' && <Share form={form} api={api} onChange={onChange} />}
       {tab === 'antworten' && <Responses form={form} api={api} />}
     </div>
   );
 }
 
-function Builder({ form, api, toast, onSaved, onDeleted }: { form: Form; api: ApiClient; toast: (m: string) => void; onSaved: () => void; onDeleted: () => void }) {
+function Builder({ form, api, presence, toast, onSaved, onReset, onDeleted }: { form: Form; api: ApiClient; presence: ModuleViewProps['presence']; toast: (m: string) => void; onSaved: () => void | Promise<void>; onReset: () => Promise<void>; onDeleted: () => void }) {
+  const dialog = useDialog();
   const [f, setF] = useState({ title: form.title, intro: form.intro, thanks: form.thanks, questions: form.questions, consentText: form.consentText, askName: form.askName, retentionDays: form.retentionDays });
+  const [history, setHistory] = useState(false);
+  const dirtyQ = JSON.stringify(f) !== JSON.stringify({ title: form.title, intro: form.intro, thanks: form.thanks, questions: form.questions, consentText: form.consentText, askName: form.askName, retentionDays: form.retentionDays });
+  const viewers = usePresence(presence, `form:${form.id}`, dirtyQ);
   const setQ = (i: number, q: Partial<Question>) => setF({ ...f, questions: f.questions.map((x, j) => (j === i ? { ...x, ...q } : x)) });
   const move = (i: number, d: number) => { const qs = [...f.questions]; const [q] = qs.splice(i, 1); qs.splice(i + d, 0, q); setF({ ...f, questions: qs }); };
   const add = (type: QuestionType) => setF({ ...f, questions: [...f.questions, { id: newId().slice(0, 12), type, label: type === 'heading' ? 'Abschnitt' : 'Neue Frage', help: '', required: false, options: type === 'single' || type === 'multi' ? ['Option 1', 'Option 2'] : [] }] });
   const save = useAction(async () => { await api.put(`/forms/${form.id}`, { ...f, baseUpdatedAt: form.updatedAt }); toast('Gespeichert'); onSaved(); });
-  const del = useAction(async () => { if (!confirm('Fragebogen mit allen Antworten löschen?')) return; await api.del(`/forms/${form.id}`); onDeleted(); });
+  const del = useAction(async () => { if (!(await dialog.confirm('Fragebogen mit allen Antworten löschen?', { danger: true }))) return; await api.del(`/forms/${form.id}`); onDeleted(); });
   return (
     <div className="stack">
+      <PresenceBar viewers={viewers} />
       <Card>
         <div className="stack">
           <Field label="Titel"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
@@ -129,7 +135,17 @@ function Builder({ form, api, toast, onSaved, onDeleted }: { form: Form; api: Ap
         </div>
       </Card>
       <ErrorNote error={save.error || del.error} />
-      <div className="row-between"><Button variant="primary" busy={save.busy} onClick={() => save.run()}>Speichern</Button><Button variant="danger" busy={del.busy} onClick={() => del.run()}>Fragebogen löschen</Button></div>
+      <ConflictHint error={save.error} onReload={onReset} />
+      {history && (
+        <HistoryPanel<{ title: string; questions: Question[] }>
+          load={() => api.get(`/forms/${form.id}/history`)}
+          loadOne={(rid) => api.get(`/forms/${form.id}/history/${rid}`)}
+          preview={(d) => <><b>{d.title}</b>{'\n\n'}{d.questions.map((q, i) => `${i + 1}. ${q.label}`).join('\n')}</>}
+          canRestore
+          onRestore={async (rid) => { await api.post(`/forms/${form.id}/restore/${rid}`, { baseUpdatedAt: form.updatedAt }); toast('Fassung wiederhergestellt'); await onReset(); }}
+          onClose={() => setHistory(false)} />
+      )}
+      <div className="row-between"><div className="row"><Button variant="primary" busy={save.busy} onClick={() => save.run()}>Speichern</Button><Button variant="ghost" onClick={() => setHistory(true)}>Verlauf</Button></div><Button variant="danger" busy={del.busy} onClick={() => del.run()}>Fragebogen löschen</Button></div>
     </div>
   );
 }
@@ -173,9 +189,10 @@ function Share({ form, api, onChange }: { form: Form; api: ApiClient; onChange: 
 
 interface Summary { total: number; questions: { id: string; label: string; type: QuestionType; answered: number; counts?: Record<string, number>; average?: number | null; samples?: string[] }[] }
 function Responses({ form, api }: { form: Form; api: ApiClient }) {
+  const dialog = useDialog();
   const sum = useLoad(() => api.get<Summary>(`/forms/${form.id}/summary`), [form.id]);
   const list = useLoad(() => api.get<{ id: string; respondent: string; via: string; createdAt: string; answers: Record<string, unknown> }[]>(`/forms/${form.id}/responses`), [form.id]);
-  const del = useAction(async (id: string) => { if (!confirm('Antwort löschen?')) return; await api.del(`/responses/${id}`); await Promise.all([sum.reload(), list.reload()]); });
+  const del = useAction(async (id: string) => { if (!(await dialog.confirm('Antwort löschen?', { danger: true }))) return; await api.del(`/responses/${id}`); await Promise.all([sum.reload(), list.reload()]); });
   if (!sum.data) return sum.loading ? <Spinner /> : <ErrorNote error={sum.error} />;
   return (
     <div className="stack">

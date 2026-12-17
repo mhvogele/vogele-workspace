@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { type ModuleContext, assertFresh, badRequest, checkSecret, conflict, defineServerModule, forbidden, hashSecret, HttpError, nextStamp, notFound, raw, secureToken } from '@vw/sdk/server';
 import { newId, type Principal } from '@vw/sdk/shared';
-import { answerText, formInput, QUESTION_TYPES, toCsv, validateAnswers, type Question } from './schema';
+import { answerText, formInput, type FormContent, QUESTION_TYPES, toCsv, validateAnswers, type Question } from './schema';
 
 interface FormRow {
   id: string; project_id: string; title: string; intro: string; thanks: string; questions: string; consent_text: string;
@@ -82,13 +82,18 @@ export default defineServerModule({
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`, id, req.projectId, b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)),
         b.consentText, +b.askName, b.retentionDays, who(req.principal), now, now);
       ctx.audit.log(req, 'questionnaire.created', { id, title: b.title });
-      return toForm(load(req.projectId, id, req.principal), req.principal);
+      const created = load(req.projectId, id, req.principal);
+      ctx.history.record({ projectId: req.projectId, kind: 'form', entityId: id, data: snapshot(created), byName: who(req.principal), note: 'Angelegt' });
+      return toForm(created, req.principal);
     });
 
-    r.put('/forms/:id', { level: 'manage', body: formInput.extend({ baseUpdatedAt: z.string().optional() }) }, (req) => {
-      const f = load(req.projectId, req.params.id, req.principal);
-      const b = req.body;
-      assertFresh(b.baseUpdatedAt, { updatedAt: f.updated_at, updatedByName: f.updated_by_name });
+    /** Inhalt eines Fragebogens, wie er im Verlauf landet */
+    const snapshot = (f: FormRow): FormContent => ({
+      title: f.title, intro: f.intro, thanks: f.thanks, questions: JSON.parse(f.questions) as Question[],
+      consentText: f.consent_text, askName: !!f.ask_name, retentionDays: f.retention_days
+    });
+    /** Speichert neuen Inhalt; prüft vorher, dass beantwortete Fragen erhalten bleiben. */
+    const write = (f: FormRow, b: FormContent, p: Principal, note?: string) => {
       // Nach den ersten Antworten dürfen Fragen nicht mehr entfernt oder umgetypt werden, sonst passen alte Antworten nicht mehr.
       if (count(f.id) > 0) {
         const before = JSON.parse(f.questions) as Question[];
@@ -98,14 +103,41 @@ export default defineServerModule({
         }
       }
       ctx.db.run(`UPDATE m_questionnaires_forms SET title = ?, intro = ?, thanks = ?, questions = ?, consent_text = ?, ask_name = ?, retention_days = ?, updated_at = ?, updated_by_name = ? WHERE id = ?`,
-        b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)), b.consentText, +b.askName, b.retentionDays, nextStamp(f.updated_at), who(req.principal), f.id);
+        b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)), b.consentText, +b.askName, b.retentionDays, nextStamp(f.updated_at), who(p), f.id);
+      const after = ctx.db.get<FormRow>('SELECT * FROM m_questionnaires_forms WHERE id = ?', f.id)!;
+      ctx.history.record({ projectId: f.project_id, kind: 'form', entityId: f.id, data: snapshot(after), byName: who(p), note });
+      return after;
+    };
+
+    r.put('/forms/:id', { level: 'manage', body: formInput.extend({ baseUpdatedAt: z.string().optional() }) }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      const { baseUpdatedAt, ...b } = req.body;
+      assertFresh(baseUpdatedAt, { updatedAt: f.updated_at, updatedByName: f.updated_by_name });
+      write(f, b, req.principal);
       ctx.audit.log(req, 'questionnaire.updated', { id: f.id });
+      return toForm(load(req.projectId, f.id, req.principal), req.principal);
+    });
+
+    r.get('/forms/:id/history', { level: 'manage' }, (req) => ctx.history.list(req.projectId, 'form', load(req.projectId, req.params.id, req.principal).id));
+    r.get('/forms/:id/history/:rid', { level: 'manage' }, (req) => {
+      const rev = ctx.history.get<FormContent>(req.projectId, 'form', load(req.projectId, req.params.id, req.principal).id, req.params.rid);
+      if (!rev) throw notFound('Fassung nicht gefunden.');
+      return rev;
+    });
+    r.post('/forms/:id/restore/:rid', { level: 'manage', body: z.object({ baseUpdatedAt: z.string().optional() }) }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      assertFresh(req.body.baseUpdatedAt, { updatedAt: f.updated_at, updatedByName: f.updated_by_name });
+      const rev = ctx.history.get<FormContent>(req.projectId, 'form', f.id, req.params.rid);
+      if (!rev) throw notFound('Fassung nicht gefunden.');
+      write(f, rev.data, req.principal, 'Wiederhergestellt');
+      ctx.audit.log(req, 'questionnaire.restored', { id: f.id, revision: rev.id });
       return toForm(load(req.projectId, f.id, req.principal), req.principal);
     });
 
     r.delete('/forms/:id', { level: 'manage' }, (req) => {
       const f = load(req.projectId, req.params.id, req.principal);
       ctx.db.run('DELETE FROM m_questionnaires_forms WHERE id = ?', f.id);
+      ctx.history.drop(req.projectId, 'form', f.id);
       ctx.audit.log(req, 'questionnaire.deleted', { id: f.id, title: f.title });
       return { ok: true };
     });

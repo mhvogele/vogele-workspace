@@ -22,8 +22,3 @@ describe('Modul Sitemap (ausstehend)', () => {
   it.todo('S-04: Seite unter sich selbst oder eigenes Kind verschieben → abgelehnt');
   it.todo('G-07: Seite verschieben, während der Kunde Text schreibt: Text hängt an der Seite am neuen Ort');
 });
-
-describe('Verlauf und Anwesenheit (ausstehend)', () => {
-  it.todo('G-15: ältere Fassung wiederherstellen erzeugt neue Revision, alte bleiben im Verlauf');
-  it.todo('G-16: B sieht, dass A dieselbe Notiz bzw. denselben Block geöffnet hat');
-});

@@ -167,6 +167,32 @@ export interface ModuleSettings {
   set(key: string, value: unknown): void;
 }
 
+/** Eine gespeicherte Fassung eines Datensatzes. */
+export interface Revision<T = unknown> {
+  id: string;
+  entityId: string;
+  data: T;
+  byName: string;
+  createdAt: string;
+  /** Kurze Beschreibung, z. B. „Wiederhergestellt aus Fassung vom …“ */
+  note: string;
+}
+
+/**
+ * Verlauf je Modul. `kind` unterscheidet Arten von Datensätzen (z. B. 'note', 'block').
+ * Pro Datensatz werden höchstens `HISTORY_LIMIT` Fassungen behalten.
+ */
+export interface HistoryService {
+  record(input: { projectId: string; kind: string; entityId: string; data: unknown; byName: string; note?: string }): void;
+  list(projectId: string, kind: string, entityId: string): Omit<Revision, 'data'>[];
+  get<T = unknown>(projectId: string, kind: string, entityId: string, revisionId: string): Revision<T> | undefined;
+  /** Alle Fassungen eines Datensatzes löschen (beim endgültigen Löschen) */
+  drop(projectId: string, kind: string, entityId: string): void;
+}
+
+/** So viele Fassungen bleiben je Datensatz erhalten. */
+export const HISTORY_LIMIT = 50;
+
 export interface ModuleContext {
   readonly moduleId: string;
   readonly db: ModuleDb;
@@ -175,6 +201,8 @@ export interface ModuleContext {
   readonly events: EventBus;
   readonly ai: AiService;
   readonly settings: ModuleSettings;
+  /** Verlauf: frühere Fassungen von Datensätzen speichern und wiederherstellen */
+  readonly history: HistoryService;
   /** Öffentliche Basis-URL des Workspace, z. B. https://workspace.vogele.io */
   readonly publicUrl: string;
   /** Datei-Pfad für feste, mitgelieferte Dateien des Moduls (nur lesen) */

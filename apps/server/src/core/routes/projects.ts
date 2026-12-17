@@ -137,6 +137,7 @@ export function projectRoutes(app: FastifyInstance, core: Core) {
       run(core.db, "DELETE FROM sessions WHERE kind = 'guest' AND subject_id IN (SELECT id FROM guests WHERE project_id = ?)", p.id);
       run(core.db, 'DELETE FROM projects WHERE id = ?', p.id);
       run(core.db, 'DELETE FROM audit WHERE project_id = ?', p.id);
+      run(core.db, 'DELETE FROM revisions WHERE project_id = ?', p.id);
     });
     core.audit.write({ projectId: null, principal: me, action: 'project.deleted', detail: { slug: p.slug, name: p.name } });
     return { ok: true };
@@ -274,6 +275,26 @@ export function projectRoutes(app: FastifyInstance, core: Core) {
     if (lvl === 'none' || !mod || !modulesOf(row.project_id).includes(row.module_id)) throw new HttpError(404, 'Datei nicht gefunden.');
     if (mod.def.canReadFile && !mod.def.canReadFile(row.id, req.principal, mod.ctx)) throw new HttpError(404, 'Datei nicht gefunden.');
     return sendStoredFile(core, reply, row.id, (req.query as any).download !== '1');
+  });
+
+  // ---- Anwesenheit ------------------------------------------------------------------
+
+  /**
+   * Lebenszeichen: „ich habe <resource> offen“ (alle 15 s). Antwort: wer sonst gerade da ist.
+   * resource = <modul>:<art>:<id>, z. B. notes:note:abc123. Mit leave: true abmelden.
+   */
+  app.post('/api/projects/:id/presence', async (req) => {
+    const p = load(req, (req.params as any).id);
+    const body = parse(z.object({
+      resource: z.string().regex(/^[a-z][a-z0-9]{1,30}:[a-z]{1,20}:[A-Za-z0-9_-]{1,64}$/, 'Ungültige Angabe'),
+      editing: z.boolean().default(false),
+      leave: z.boolean().default(false)
+    }), req.body);
+    const mod = body.resource.split(':')[0];
+    const lvl = core.auth.level(req.principal, p.id, mod, core.modules.get(mod)?.def.guestLevels ?? []);
+    if (!core.modules.has(mod) || !modulesOf(p.id).includes(mod) || lvl === 'none') throw new HttpError(404, 'Nicht gefunden.');
+    if (body.leave) { core.presence.leave(p.id, body.resource, req.principal!); return { viewers: [] }; }
+    return { viewers: core.presence.beat(p.id, body.resource, req.principal!, body.editing) };
   });
 
   // ---- Claude-Assistent ----------------------------------------------------------------

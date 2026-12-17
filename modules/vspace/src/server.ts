@@ -92,11 +92,12 @@ export default defineServerModule({
         } : {})
       };
     };
-    const save = (d: DeckRow, data: DeckInput, p: Principal) => {
+    const save = (d: DeckRow, data: DeckInput, p: Principal, note?: string) => {
       if (!fw().team.some((t) => t.key === data.contact)) throw badRequest('Unbekannter Ansprechpartner.');
       const known = new Set(images(d.id).map((i) => `img/${i.name}`));
       for (const s of data.stations) if (s.type === 'cx' && s.image && !known.has(s.image) && s.image !== 'img/platzhalter.jpg') throw badRequest(`Bild ${s.image} gibt es in dieser Präsentation nicht.`);
       ctx.db.run('UPDATE m_vspace_decks SET data = ?, updated_by_name = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), who(p), nextStamp(d.updated_at), d.id);
+      ctx.history.record({ projectId: d.project_id, kind: 'deck', entityId: d.id, data, byName: who(p), note });
     };
 
     r.get('/info', { level: 'view' }, () => ({
@@ -117,6 +118,7 @@ export default defineServerModule({
       ctx.db.run(`INSERT INTO m_vspace_decks (id, project_id, data, created_by_name, created_at, updated_by_name, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
         id, req.projectId, JSON.stringify(data), who(req.principal), now, who(req.principal), now);
       ctx.audit.log(req, 'vspace.created', { id, title: data.title });
+      ctx.history.record({ projectId: req.projectId, kind: 'deck', entityId: id, data, byName: who(req.principal), note: 'Angelegt' });
       return toDeck(load(req.projectId, id, req.principal), req.principal);
     });
 
@@ -126,6 +128,23 @@ export default defineServerModule({
       assertFresh(baseUpdatedAt, { updatedAt: d.updated_at, updatedByName: d.updated_by_name });
       save(d, data as DeckInput, req.principal);
       ctx.audit.log(req, 'vspace.updated', { id: d.id });
+      return toDeck(load(req.projectId, d.id, req.principal), req.principal);
+    });
+
+    r.get('/decks/:id/history', { level: 'manage' }, (req) => ctx.history.list(req.projectId, 'deck', load(req.projectId, req.params.id, req.principal).id));
+    r.get('/decks/:id/history/:rid', { level: 'manage' }, (req) => {
+      const rev = ctx.history.get<DeckInput>(req.projectId, 'deck', load(req.projectId, req.params.id, req.principal).id, req.params.rid);
+      if (!rev) throw notFound('Fassung nicht gefunden.');
+      return rev;
+    });
+    r.post('/decks/:id/restore/:rid', { level: 'manage', body: z.object({ baseUpdatedAt: z.string().optional() }) }, (req) => {
+      const d = load(req.projectId, req.params.id, req.principal);
+      assertFresh(req.body.baseUpdatedAt, { updatedAt: d.updated_at, updatedByName: d.updated_by_name });
+      const rev = ctx.history.get<DeckInput>(req.projectId, 'deck', d.id, req.params.rid);
+      if (!rev) throw notFound('Fassung nicht gefunden.');
+      // Erneut prüfen (z. B. ob verwendete Bilder noch da sind)
+      save(d, deckInput.parse(rev.data), req.principal, 'Wiederhergestellt');
+      ctx.audit.log(req, 'vspace.restored', { id: d.id, revision: rev.id });
       return toDeck(load(req.projectId, d.id, req.principal), req.principal);
     });
 
@@ -144,6 +163,7 @@ export default defineServerModule({
         }
       });
       ctx.audit.log(req, 'vspace.duplicated', { from: d.id, id });
+      ctx.history.record({ projectId: req.projectId, kind: 'deck', entityId: id, data, byName: who(req.principal), note: 'Kopie angelegt' });
       return toDeck(load(req.projectId, id, req.principal), req.principal);
     });
 
@@ -151,6 +171,7 @@ export default defineServerModule({
       const d = load(req.projectId, req.params.id, req.principal);
       const imgs = images(d.id);
       ctx.db.run('DELETE FROM m_vspace_decks WHERE id = ?', d.id);
+      ctx.history.drop(req.projectId, 'deck', d.id);
       for (const i of imgs) ctx.files.remove(i.file_id);
       ctx.audit.log(req, 'vspace.deleted', { id: d.id });
       return { ok: true };

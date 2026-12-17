@@ -106,5 +106,22 @@ CREATE TABLE settings (
   PRIMARY KEY (scope, key)
 );
 `
+  },
+  {
+    id: '002-history',
+    sql: `
+CREATE TABLE revisions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  data TEXT NOT NULL,
+  by_name TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX revisions_entity ON revisions(module_id, project_id, kind, entity_id, created_at);
+`
   }
 ];

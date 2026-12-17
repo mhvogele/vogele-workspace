@@ -4,6 +4,8 @@
  */
 import path from 'node:path';
 import type { ServerModule, ModuleContext } from '@vw/sdk/server';
+import { historyFor } from './history';
+import { Presence } from './presence';
 import type { Config } from '../config';
 import { assertOwnTables, backupDb, migrate, moduleDb, openDb, type Db } from '../db';
 import { coreMigrations } from './schema';
@@ -23,6 +25,8 @@ export class Core {
   readonly db: Db;
   readonly dbFile: string;
   readonly auth: Auth;
+  /** Wer hat gerade was offen (nur im Speicher) */
+  readonly presence: Presence;
   readonly audit: Audit;
   readonly events: Events;
   readonly files: FileStore;
@@ -46,6 +50,7 @@ export class Core {
     this.migrated.push(...migrate(this.db, 'core', coreMigrations, backup).map((id) => `core/${id}`));
 
     this.auth = new Auth(this.db);
+    this.presence = new Presence();
     this.audit = new Audit(this.db);
     this.events = new Events((m, e) => this.log(m, e));
     this.files = new FileStore(this.db, config.dataDir);
@@ -72,6 +77,7 @@ export class Core {
           on: (event, handler) => this.events.on(event, handler)
         },
         ai: this.ai.service(),
+        history: historyFor(this.db, def.id),
         settings: {
           get: (key, fallback) => this.settings.get(`module:${def.id}`, key, fallback),
           set: (key, value) => this.settings.set(`module:${def.id}`, key, value)

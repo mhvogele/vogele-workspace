@@ -35,6 +35,9 @@ const noteUpdate = z.object({
 });
 
 const isStaff = (p: Principal) => p.kind === 'user';
+/** Was im Verlauf von einer Notiz gespeichert wird */
+const snapshot = (n: NoteRow) => ({ title: n.title, body: n.body, pinned: !!n.pinned, internal: !!n.internal });
+type Snapshot = ReturnType<typeof snapshot>;
 const who = (p: Principal) => p.name || p.email;
 
 export default defineServerModule({
@@ -79,7 +82,9 @@ export default defineServerModule({
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.projectId, b.title || 'Ohne Titel', b.body, +b.pinned,
         isStaff(req.principal) ? +b.internal : 0, req.principal.id, who(req.principal), now, who(req.principal), now);
       ctx.audit.log(req, 'note.created', { id, title: b.title });
-      return toNote(load(req.projectId, id, req.principal));
+      const created = load(req.projectId, id, req.principal);
+      ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: id, data: snapshot(created), byName: who(req.principal), note: 'Angelegt' });
+      return toNote(created);
     });
 
     r.put('/notes/:id', { level: 'edit', body: noteUpdate }, (req) => {
@@ -92,13 +97,48 @@ export default defineServerModule({
         b.title ?? null, b.body ?? null, b.pinned === undefined ? null : +b.pinned,
         b.internal === undefined || !isStaff(req.principal) ? null : +b.internal, who(req.principal), nextStamp(n.updated_at), n.id);
       ctx.audit.log(req, 'note.updated', { id: n.id });
-      return toNote(load(req.projectId, n.id, req.principal));
+      const updated = load(req.projectId, n.id, req.principal);
+      ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: n.id, data: snapshot(updated), byName: who(req.principal) });
+      return toNote(updated);
+    });
+
+    // ---- Verlauf ---------------------------------------------------------------------
+
+    r.get('/notes/:id/history', { level: 'view' }, (req) => {
+      const n = load(req.projectId, req.params.id, req.principal);
+      return ctx.history.list(req.projectId, 'note', n.id);
+    });
+
+    r.get('/notes/:id/history/:rid', { level: 'view' }, (req) => {
+      const n = load(req.projectId, req.params.id, req.principal);
+      const rev = ctx.history.get<Snapshot>(req.projectId, 'note', n.id, req.params.rid);
+      if (!rev) throw notFound('Fassung nicht gefunden.');
+      // Kunden sehen nie, dass eine Notiz früher intern war, und keine internen Fassungen
+      if (!isStaff(req.principal) && rev.data.internal) throw notFound('Fassung nicht gefunden.');
+      return rev;
+    });
+
+    /** Ältere Fassung wiederherstellen: wird als neue Fassung gespeichert, nichts geht verloren */
+    r.post('/notes/:id/restore/:rid', { level: 'edit', body: z.object({ baseUpdatedAt: z.string().optional() }) }, (req) => {
+      const n = load(req.projectId, req.params.id, req.principal);
+      if (!mayEdit(n, req.principal)) throw forbidden('Diese Notiz kann nur VOGELE ändern.');
+      assertFresh(req.body.baseUpdatedAt, { updatedAt: n.updated_at, updatedByName: n.updated_by_name });
+      const rev = ctx.history.get<Snapshot>(req.projectId, 'note', n.id, req.params.rid);
+      if (!rev || (!isStaff(req.principal) && rev.data.internal)) throw notFound('Fassung nicht gefunden.');
+      const d = rev.data;
+      ctx.db.run(`UPDATE m_notes_notes SET title = ?, body = ?, pinned = ?, internal = ?, updated_by_name = ?, updated_at = ? WHERE id = ?`,
+        d.title, d.body, +d.pinned, isStaff(req.principal) ? +d.internal : n.internal, who(req.principal), nextStamp(n.updated_at), n.id);
+      const restored = load(req.projectId, n.id, req.principal);
+      ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: n.id, data: snapshot(restored), byName: who(req.principal), note: `Wiederhergestellt (Fassung vom ${new Date(rev.createdAt).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' })})` });
+      ctx.audit.log(req, 'note.restored', { id: n.id, revision: rev.id });
+      return toNote(restored);
     });
 
     r.delete('/notes/:id', { level: 'edit' }, (req) => {
       const n = load(req.projectId, req.params.id, req.principal);
       if (!mayEdit(n, req.principal)) throw forbidden('Diese Notiz kann nur VOGELE löschen.');
       ctx.db.run('DELETE FROM m_notes_notes WHERE id = ?', n.id);
+      ctx.history.drop(req.projectId, 'note', n.id);
       ctx.audit.log(req, 'note.deleted', { id: n.id, title: n.title });
       return { ok: true };
     });

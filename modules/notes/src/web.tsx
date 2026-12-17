@@ -2,12 +2,14 @@
 import { useEffect, useState } from 'react';
 import { defineWebModule, type ModuleViewProps } from '@vw/sdk/web';
 import { allows } from '@vw/sdk/shared';
-import { Badge, Button, Check, Empty, ErrorNote, Field, Input, Markdown, Spinner, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
+import { useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Check, Empty, ErrorNote, Field, Input, Markdown, Spinner, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
 
 interface Note { id: string; title: string; body: string; pinned: boolean; internal: boolean; createdBy: string; createdByName: string; updatedByName: string; updatedAt: string }
 
-function NotesView({ api, level, principal, subpath, navigate, aiEnabled, toast }: ModuleViewProps) {
+function NotesView({ api, level, principal, subpath, navigate, aiEnabled, toast, presence }: ModuleViewProps) {
   const notes = useLoad(() => api.get<Note[]>('/notes'));
+  // Wird erhöht, wenn der Editor neu aufsetzen soll (nach Wiederherstellen oder „neu laden“)
+  const [round, setRound] = useState(0);
   const current = notes.data?.find((n) => n.id === subpath) ?? null;
   const canWrite = allows(level, 'edit');
   const create = useAction(async () => {
@@ -32,24 +34,25 @@ function NotesView({ api, level, principal, subpath, navigate, aiEnabled, toast 
       </aside>
       <div>
         {current ? (
-          <NoteEditor key={current.id} note={current} api={api} editable={canWrite && (principal.kind === 'user' || current.createdBy === principal.id)}
+          <NoteEditor key={`${current.id}-${round}`} note={current} api={api} presence={presence} editable={canWrite && (principal.kind === 'user' || current.createdBy === principal.id)}
             staff={principal.kind === 'user'} aiEnabled={aiEnabled && level === 'manage'} toast={toast}
-            onSaved={() => notes.reload()} onDeleted={() => { navigate(''); void notes.reload(); }} />
+            onSaved={() => notes.reload()} onReset={async () => { await notes.reload(); setRound((x) => x + 1); }} onDeleted={() => { navigate(''); void notes.reload(); }} />
         ) : <Empty title="Notiz auswählen">{canWrite ? 'Oder eine neue anlegen.' : ''}</Empty>}
       </div>
     </div>
   );
 }
 
-function NoteEditor({ note, api, editable, staff, aiEnabled, toast, onSaved, onDeleted }: {
-  note: Note; api: ModuleViewProps['api']; editable: boolean; staff: boolean; aiEnabled: boolean; toast: (m: string) => void; onSaved: () => void; onDeleted: () => void;
+function NoteEditor({ note, api, presence, editable, staff, aiEnabled, toast, onSaved, onReset, onDeleted }: {
+  note: Note; api: ModuleViewProps['api']; presence: ModuleViewProps['presence']; onReset: () => Promise<void>; editable: boolean; staff: boolean; aiEnabled: boolean; toast: (m: string) => void; onSaved: () => void; onDeleted: () => void;
 }) {
+  const dialog = useDialog();
   const [f, setF] = useState({ title: note.title, body: note.body, pinned: note.pinned, internal: note.internal });
   const [preview, setPreview] = useState(!editable);
   const [instruction, setInstruction] = useState('');
   const dirty = f.title !== note.title || f.body !== note.body || f.pinned !== note.pinned || f.internal !== note.internal;
   const save = useAction(async () => { await api.put(`/notes/${note.id}`, { ...f, baseUpdatedAt: note.updatedAt }); toast('Gespeichert'); onSaved(); });
-  const del = useAction(async () => { if (!confirm('Notiz löschen?')) return; await api.del(`/notes/${note.id}`); onDeleted(); });
+  const del = useAction(async () => { if (!(await dialog.confirm('Notiz löschen?', { danger: true }))) return; await api.del(`/notes/${note.id}`); onDeleted(); });
   const draft = useAction(async () => {
     const r = await api.post<{ text: string }>('/draft', { instruction, current: f.body });
     setF((x) => ({ ...x, body: r.text })); setInstruction(''); setPreview(false);
@@ -60,16 +63,38 @@ function NoteEditor({ note, api, editable, staff, aiEnabled, toast, onSaved, onD
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [editable, save]);
-  if (!editable) return <div className="card"><h2>{note.title}</h2><Markdown text={note.body} /></div>;
+  const viewers = usePresence(presence, `note:${note.id}`, editable && dirty);
+  const [history, setHistory] = useState(false);
+  const historyPanel = history && (
+    <HistoryPanel<{ title: string; body: string }>
+      load={() => api.get(`/notes/${note.id}/history`)}
+      loadOne={(rid) => api.get(`/notes/${note.id}/history/${rid}`)}
+      preview={(d) => <><b>{d.title}</b>{'\n\n'}{d.body}</>}
+      canRestore={editable}
+      onRestore={async (rid) => { await api.post(`/notes/${note.id}/restore/${rid}`, { baseUpdatedAt: note.updatedAt }); toast('Fassung wiederhergestellt'); await onReset(); }}
+      onClose={() => setHistory(false)} />
+  );
+  if (!editable) return (
+    <div className="stack">
+      <PresenceBar viewers={viewers} />
+      <div className="card"><h2>{note.title}</h2><Markdown text={note.body} /></div>
+      <div><Button variant="ghost" onClick={() => setHistory(true)}>Verlauf</Button></div>
+      {historyPanel}
+    </div>
+  );
   return (
     <div className="stack">
+      <PresenceBar viewers={viewers} />
       <Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} style={{ fontSize: 20, fontWeight: 600 }} aria-label="Titel" />
       <div className="row-between">
         <div className="row">
           <Check checked={f.pinned} onChange={(v) => setF({ ...f, pinned: v })}>Anheften</Check>
           {staff && <Check checked={f.internal} onChange={(v) => setF({ ...f, internal: v })}>Nur intern (Kunden sehen sie nicht)</Check>}
         </div>
-        <Button variant="ghost" onClick={() => setPreview(!preview)}>{preview ? 'Bearbeiten' : 'Vorschau'}</Button>
+        <div className="row">
+          <Button variant="ghost" onClick={() => setHistory(true)}>Verlauf</Button>
+          <Button variant="ghost" onClick={() => setPreview(!preview)}>{preview ? 'Bearbeiten' : 'Vorschau'}</Button>
+        </div>
       </div>
       {preview ? <div className="card"><Markdown text={f.body} /></div> : (
         <TextArea style={{ minHeight: 360 }} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} placeholder="Markdown: # Überschrift, **fett**, - Liste" />
@@ -80,6 +105,8 @@ function NoteEditor({ note, api, editable, staff, aiEnabled, toast, onSaved, onD
         </Field>
       )}
       <ErrorNote error={save.error || del.error || draft.error} />
+      <ConflictHint error={save.error} onReload={onReset} />
+      {historyPanel}
       <div className="row-between">
         <Button variant="primary" busy={save.busy} disabled={!dirty} onClick={() => save.run()}>Speichern</Button>
         <Button variant="danger" busy={del.busy} onClick={() => del.run()}>Löschen</Button>
