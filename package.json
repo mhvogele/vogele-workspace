@@ -13,8 +13,11 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "preinstall": "node scripts/check-node.mjs",
     "dev": "npm run dev -w @vw/server & npm run dev -w @vw/web",
+    "prebuild": "node scripts/check-node.mjs",
     "build": "npm run build -w @vw/web && npm run build -w @vw/server",
+    "prestart": "node scripts/check-node.mjs",
     "start": "node apps/server/dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

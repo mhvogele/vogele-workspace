@@ -19,6 +19,21 @@ Eine Arbeitsumgebung für Kundenprojekte der Designagentur VOGELE – auf einer 
 
 Neue Module (z. B. Wiki, Aufgaben-Board, Zeiterfassung) kommen als eigener Ordner unter `modules/` dazu – siehe [docs/MODULE-ENTWICKELN.md](docs/MODULE-ENTWICKELN.md).
 
+## Lokal testen (Windows, ohne Server)
+
+Voraussetzung: **Node.js 22 LTS** (nodejs.org) und Git. In PowerShell:
+
+```powershell
+git clone https://github.com/mhvogele/vogele-workspace
+cd vogele-workspace
+npm install
+npm run build
+$env:ADMIN_EMAIL="mh@vogele.io"
+npm start
+```
+
+Den Link `http://localhost:3000/einrichten/…` aus dem Fenster öffnen und ein Passwort setzen. Daten liegen im Ordner `data` (löschen = leer neu starten).
+
 ## Schnellstart (Entwicklung)
 
 ```bash

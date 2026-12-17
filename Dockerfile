@@ -5,6 +5,7 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY scripts ./scripts
 COPY packages ./packages
 COPY modules ./modules
 COPY apps ./apps
@@ -16,6 +17,7 @@ FROM node:22-alpine AS run
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data NODE_NO_WARNINGS=1
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY scripts ./scripts
 COPY --from=build /app/packages ./packages
 COPY --from=build /app/modules ./modules
 COPY --from=build /app/apps/server/package.json ./apps/server/package.json
