@@ -155,7 +155,9 @@ export function FileButton({ accept, multiple, onFiles, children, busy }: { acce
 
 /** Kleines Markdown (Überschriften, fett, kursiv, Listen, Links) – sicher, ohne HTML */
 export function Markdown({ text }: { text: string }) {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Auch Anführungszeichen maskieren, sonst kann eine Link-Adresse aus dem href-Attribut ausbrechen.
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const inline = (s: string) => esc(s)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.+?)\*/g, '<em>$1</em>')

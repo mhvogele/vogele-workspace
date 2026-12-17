@@ -18,6 +18,7 @@ import { allows } from '@vw/sdk/shared';
 import { get } from '../db';
 import type { Core, LoadedModule } from './core';
 import { clientIp, parse, sendResult, userAgent } from './http';
+import { RateLimiter } from './security';
 
 export function moduleEnabled(core: Core, projectId: string, moduleId: string) {
   return !!get(core.db, 'SELECT 1 FROM project_modules WHERE project_id = ? AND module_id = ?', projectId, moduleId);
@@ -90,9 +91,13 @@ function mountProtected(app: FastifyInstance, core: Core, m: LoadedModule) {
   m.def.routes?.(router, m.ctx);
 }
 
+/** Höchstzahl öffentlicher POST-Anfragen je IP und Route in 10 Minuten. */
+export const PUBLIC_POST_LIMIT = 30;
+
 function mountPublic(app: FastifyInstance, core: Core, m: LoadedModule) {
   if (!m.def.publicRoutes) return;
   const base = `/api/public/m/${m.def.id}`;
+  const publicLimiter = new RateLimiter(PUBLIC_POST_LIMIT, 10 * 60_000);
   const toReq = (req: FastifyRequest) => ({
     params: req.params as Record<string, string>, query: (req.query ?? {}) as Record<string, string>, body: req.body,
     ip: clientIp(req), userAgent: userAgent(req)
@@ -102,8 +107,12 @@ function mountPublic(app: FastifyInstance, core: Core, m: LoadedModule) {
       app.get(base + path, async (req, reply) => sendResult(core, reply, await h(toReq(req))));
     },
     post(path: string, opts: { body?: z.ZodTypeAny }, h: PublicHandler) {
-      app.post(base + path, { config: { rateLimit: true } }, async (req, reply) => {
+      app.post(base + path, async (req, reply) => {
         const r = toReq(req);
+        // Öffentliche Formulare und Passwortabfragen bremsen: je IP und Route höchstens 30 Anfragen in 10 Minuten.
+        const key = `${r.ip}|${base}${path}`;
+        if (publicLimiter.blocked(key)) throw new HttpError(429, 'Zu viele Anfragen. Bitte später erneut versuchen.', 'rate');
+        publicLimiter.fail(key);
         if (opts.body) r.body = parse(opts.body, req.body);
         return sendResult(core, reply, await h(r));
       });

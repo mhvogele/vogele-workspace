@@ -50,6 +50,11 @@ export const deckInput = z.object({
 });
 export type DeckInput = z.infer<typeof deckInput>;
 
+/** Reiner Text ohne spitze Klammern, für Felder, die das Framework ungefiltert einsetzt. */
+export function plain(s: string): string {
+  return s.replace(/[<>]/g, '');
+}
+
 /** Erlaubte Auszeichnung in Texten, wie im Framework beschrieben: <b>, <em>, <span class='l'|'lt'>, <br>. */
 export function cleanText(s: string): string {
   return s
@@ -82,8 +87,8 @@ export function toConfig(d: DeckInput, idSuffix: string) {
   return {
     id: `${slugify(d.clientName)}-${d.datum.slice(0, 7)}-${idSuffix}`,
     preset: 'universe',
-    client: { name: d.clientName, project: d.title, logo: d.logo, accent: '' },
-    duration: d.duration,
+    client: { name: plain(d.clientName), project: plain(d.title), logo: d.logo, accent: '' },
+    duration: plain(d.duration),
     contact: d.contact,
     feedbackTo: d.feedbackTo,
     stations: d.stations.map(cleanStation)

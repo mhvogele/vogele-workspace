@@ -23,4 +23,11 @@ describe('Markdown', () => {
     expect(a.getAttribute('href')).toBe('https://vogele.io');
     expect(a.getAttribute('rel')).toBe('noopener noreferrer');
   });
+
+  it('lässt keine Attribute über Anführungszeichen in Links einschleusen', () => {
+    const { container } = render(<Markdown text={'[x](https://a.de/"onmouseover="alert(1))'} />);
+    const a = container.querySelector('a');
+    expect(a?.getAttribute('onmouseover') ?? null).toBeNull();
+    expect(container.querySelector('[onmouseover]')).toBeNull();
+  });
 });

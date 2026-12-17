@@ -107,6 +107,16 @@ describe('Fragebögen teilen und beantworten', () => {
     expect((await anon.get(`/api/public/m/questionnaires/f/${token}`)).status).toBe(410);
   });
 
+  it('bremst Passwort-Raten auf öffentlichen Links', async () => {
+    const { a, p, f } = await setup();
+    const token = (await a.post(`${base(p.id)}/forms/${f.id}/share`, { status: 'open', password: 'kunde123' })).json.link.split('/f/')[1];
+    const anon = t.client();
+    const codes: number[] = [];
+    for (let i = 0; i < 40; i++) codes.push((await anon.post(`/api/public/m/questionnaires/f/${token}/open`, { password: 'falsch' + i })).status);
+    expect(codes).toContain(403);
+    expect(codes.at(-1)).toBe(429);
+  });
+
   it('neuer Link macht den alten ungültig', async () => {
     const { a, p, f } = await setup();
     const one = (await a.post(`${base(p.id)}/forms/${f.id}/share`, { status: 'open' })).json.link.split('/f/')[1];
