@@ -38,6 +38,7 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text()); });
   page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Zweiter Entwurf' : undefined));
 
   step('Admin richtet Konto ein');
@@ -115,6 +116,7 @@ try {
   step('Kunde öffnet Link, markiert und gibt frei');
   const g = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   g.on('pageerror', (e) => errors.push(String(e)));
+  g.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text()); });
   await g.goto(guestLink.replace(/^https?:\/\/[^/]+/, BASE));
   await g.getByLabel('Ihr Name').fill('Erika Muster');
   await g.getByRole('button', { name: 'Projekt öffnen' }).click();
@@ -135,6 +137,7 @@ try {
   step('Fragebogen öffentlich ausfüllen');
   const anon = await (await browser.newContext()).newPage();
   anon.on('pageerror', (e) => errors.push(String(e)));
+  anon.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text()); });
   await anon.goto(formLink.replace(/^https?:\/\/[^/]+/, BASE));
   await anon.waitForTimeout(1500); await anon.screenshot({ path: `${OUT}/07-fragebogen-oeffentlich.png`, fullPage: true }); console.log('ANON', anon.url(), formLink);
   await anon.getByLabel('Wie heißt Ihr Unternehmen?').fill('GTG');

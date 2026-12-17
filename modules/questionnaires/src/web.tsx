@@ -88,7 +88,7 @@ function Builder({ form, api, toast, onSaved, onDeleted }: { form: Form; api: Ap
   const setQ = (i: number, q: Partial<Question>) => setF({ ...f, questions: f.questions.map((x, j) => (j === i ? { ...x, ...q } : x)) });
   const move = (i: number, d: number) => { const qs = [...f.questions]; const [q] = qs.splice(i, 1); qs.splice(i + d, 0, q); setF({ ...f, questions: qs }); };
   const add = (type: QuestionType) => setF({ ...f, questions: [...f.questions, { id: newId().slice(0, 12), type, label: type === 'heading' ? 'Abschnitt' : 'Neue Frage', help: '', required: false, options: type === 'single' || type === 'multi' ? ['Option 1', 'Option 2'] : [] }] });
-  const save = useAction(async () => { await api.put(`/forms/${form.id}`, f); toast('Gespeichert'); onSaved(); });
+  const save = useAction(async () => { await api.put(`/forms/${form.id}`, { ...f, baseUpdatedAt: form.updatedAt }); toast('Gespeichert'); onSaved(); });
   const del = useAction(async () => { if (!confirm('Fragebogen mit allen Antworten löschen?')) return; await api.del(`/forms/${form.id}`); onDeleted(); });
   return (
     <div className="stack">

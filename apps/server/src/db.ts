@@ -7,6 +7,7 @@
  * gesichert (DATA_DIR/backups/vor-update-<zeit>.sqlite).
  */
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Migration, ModuleDb } from '@vw/sdk/server';
@@ -26,6 +27,9 @@ export function openDb(file: string): Db {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(`CREATE TABLE IF NOT EXISTS _migrations (
     scope TEXT NOT NULL, id TEXT NOT NULL, applied_at TEXT NOT NULL, PRIMARY KEY (scope, id))`);
+  // Prüfsumme je Migration (ab 0.2): erkennt nachträglich geänderte, schon ausgelieferte Migrationen
+  const cols = all<{ name: string }>(db, 'PRAGMA table_info(_migrations)').map((c) => c.name);
+  if (!cols.includes('sha256')) db.exec('ALTER TABLE _migrations ADD COLUMN sha256 TEXT');
   return db;
 }
 
@@ -65,18 +69,31 @@ export function tx<T>(db: Db, fn: () => T): T {
  * `backupFile` wird vor der ersten neuen Migration angelegt (nur wenn die DB schon Daten hat).
  */
 export function migrate(db: Db, scope: string, migrations: Migration[], backup?: () => void): string[] {
-  const done = new Set(all<{ id: string }>(db, 'SELECT id FROM _migrations WHERE scope = ?', scope).map((r) => r.id));
+  const rows = all<{ id: string; sha256: string | null }>(db, 'SELECT id, sha256 FROM _migrations WHERE scope = ?', scope);
+  const done = new Set(rows.map((r) => r.id));
+  // Bereits gelaufene Migrationen dürfen sich nie ändern – sonst passt die Datenbank nicht mehr zum Code.
+  for (const r of rows) {
+    const m = migrations.find((x) => x.id === r.id);
+    if (!m) continue;
+    if (!r.sha256) run(db, 'UPDATE _migrations SET sha256 = ? WHERE scope = ? AND id = ?', sqlHash(m.sql), scope, r.id);
+    else if (r.sha256 !== sqlHash(m.sql)) {
+      throw new Error(`Migration ${scope}/${r.id} wurde nach dem Ausliefern geändert. Bitte die Änderung zurücknehmen und als neue Migration anhängen.`);
+    }
+  }
   const todo = migrations.filter((m) => !done.has(m.id));
   if (!todo.length) return [];
   backup?.();
   for (const m of todo) {
     tx(db, () => {
       db.exec(m.sql);
-      run(db, 'INSERT INTO _migrations (scope, id, applied_at) VALUES (?, ?, ?)', scope, m.id, new Date().toISOString());
+      run(db, 'INSERT INTO _migrations (scope, id, applied_at, sha256) VALUES (?, ?, ?, ?)', scope, m.id, new Date().toISOString(), sqlHash(m.sql));
     });
   }
   return todo.map((m) => m.id);
 }
+
+/** Prüfsumme einer Migration; Leerraum am Rand zählt nicht. */
+const sqlHash = (sql: string) => createHash('sha256').update(sql.trim()).digest('hex');
 
 /** Sicherung der Datenbankdatei vor einem Update. */
 export function backupDb(db: Db, file: string, dataDir: string): string | null {

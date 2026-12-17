@@ -31,6 +31,29 @@ export const notFound = (msg = 'Nicht gefunden.') => new HttpError(404, msg, 'no
 export const forbidden = (msg = 'Dafür fehlt die Berechtigung.') => new HttpError(403, msg, 'forbidden');
 export const conflict = (msg: string) => new HttpError(409, msg, 'conflict');
 
+/**
+ * Schutz gegen stilles Überschreiben (optimistische Sperre).
+ * Der Client schickt beim Speichern den Stand mit, den er geladen hat (`baseUpdatedAt`).
+ * Hat inzwischen jemand anderes gespeichert, gibt es 409 mit Name und Zeit.
+ * Fehlt `baseUpdatedAt`, wird nicht geprüft (z. B. Skripte, die bewusst überschreiben).
+ */
+export function assertFresh(baseUpdatedAt: string | undefined, current: { updatedAt: string; updatedByName?: string | null }) {
+  if (baseUpdatedAt === undefined || baseUpdatedAt === current.updatedAt) return;
+  const when = new Date(current.updatedAt).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' });
+  const by = current.updatedByName ? `${current.updatedByName} hat` : 'Jemand hat';
+  throw new HttpError(409, `${by} das inzwischen geändert (${when}). Bitte neu laden, deine Änderungen vorher sichern.`, 'stale');
+}
+
+/**
+ * Neuer Zeitstempel, der garantiert nach `prev` liegt. So erkennt `assertFresh`
+ * auch zwei Speicherungen in derselben Millisekunde.
+ */
+export function nextStamp(prev?: string | null): string {
+  const now = Date.now();
+  const before = prev ? Date.parse(prev) : 0;
+  return new Date(Math.max(now, before + 1)).toISOString();
+}
+
 /** Antwort, die nicht als JSON verschickt wird (HTML, ZIP, CSV …). */
 export interface RawResponse {
   kind: 'raw';
@@ -181,6 +204,12 @@ export interface ServerModule {
   onProjectDelete?(projectId: string, ctx: ModuleContext): void;
   /** Läuft einmal täglich (z. B. Löschfristen). */
   maintenance?(ctx: ModuleContext): void | Promise<void>;
+  /**
+   * Darf diese Person eine Datei des Moduls über `/api/files/:id` abrufen?
+   * Ohne Angabe reicht Lesezugriff auf das Modul. Module mit unsichtbaren Inhalten
+   * (z. B. nicht freigeschaltete Präsentationen) schränken hier weiter ein.
+   */
+  canReadFile?(fileId: string, principal: Principal, ctx: ModuleContext): boolean;
   /** Kurze Zusammenfassung für den Claude-Assistenten (was liegt in diesem Projekt?) */
   assistantContext?(projectId: string, ctx: ModuleContext): string;
 }

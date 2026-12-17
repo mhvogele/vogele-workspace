@@ -48,7 +48,7 @@ function NoteEditor({ note, api, editable, staff, aiEnabled, toast, onSaved, onD
   const [preview, setPreview] = useState(!editable);
   const [instruction, setInstruction] = useState('');
   const dirty = f.title !== note.title || f.body !== note.body || f.pinned !== note.pinned || f.internal !== note.internal;
-  const save = useAction(async () => { await api.put(`/notes/${note.id}`, f); toast('Gespeichert'); onSaved(); });
+  const save = useAction(async () => { await api.put(`/notes/${note.id}`, { ...f, baseUpdatedAt: note.updatedAt }); toast('Gespeichert'); onSaved(); });
   const del = useAction(async () => { if (!confirm('Notiz löschen?')) return; await api.del(`/notes/${note.id}`); onDeleted(); });
   const draft = useAction(async () => {
     const r = await api.post<{ text: string }>('/draft', { instruction, current: f.body });

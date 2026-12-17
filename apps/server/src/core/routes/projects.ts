@@ -270,7 +270,9 @@ export function projectRoutes(app: FastifyInstance, core: Core) {
     if (!row || !req.principal) throw new HttpError(404, 'Datei nicht gefunden.');
     const mod = core.modules.get(row.module_id);
     const lvl = core.auth.level(req.principal, row.project_id, row.module_id, mod?.def.guestLevels ?? []);
-    if (lvl === 'none') throw new HttpError(404, 'Datei nicht gefunden.');
+    // Modul muss im Projekt eingeschaltet sein, und das Modul darf weiter einschränken.
+    if (lvl === 'none' || !mod || !modulesOf(row.project_id).includes(row.module_id)) throw new HttpError(404, 'Datei nicht gefunden.');
+    if (mod.def.canReadFile && !mod.def.canReadFile(row.id, req.principal, mod.ctx)) throw new HttpError(404, 'Datei nicht gefunden.');
     return sendStoredFile(core, reply, row.id, (req.query as any).download !== '1');
   });
 

@@ -79,7 +79,7 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange }: M
   const [frameKey, setFrameKey] = useState(0);
   const [panel, setPanel] = useState<'share' | 'claude' | null>(null);
   const dirty = JSON.stringify(d) !== JSON.stringify({ title: deck.title, clientName: deck.clientName, anlass: deck.anlass, datum: deck.datum, duration: deck.duration, contact: deck.contact, feedbackTo: deck.feedbackTo, logo: deck.logo, stations: deck.stations });
-  const save = useAction(async () => { await api.put(`/decks/${deck.id}`, d); toast('Gespeichert'); setFrameKey((k) => k + 1); onChange(); });
+  const save = useAction(async () => { await api.put(`/decks/${deck.id}`, { ...d, baseUpdatedAt: deck.updatedAt }); toast('Gespeichert'); setFrameKey((k) => k + 1); onChange(); });
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); onChange(); });
   const setS = (i: number, s: Partial<Station>) => setD({ ...d, stations: d.stations.map((x, j) => (j === i ? ({ ...x, ...s } as Station) : x)) });
   const move = (i: number, dir: number) => { const st = [...d.stations]; const [s] = st.splice(i, 1); st.splice(i + dir, 0, s); setD({ ...d, stations: st }); };

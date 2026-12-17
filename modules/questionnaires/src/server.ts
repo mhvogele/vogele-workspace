@@ -9,7 +9,7 @@
  *  - Claude kann aus einem Briefing einen Entwurf mit Fragen erstellen.
  */
 import { z } from 'zod';
-import { type ModuleContext, badRequest, checkSecret, conflict, defineServerModule, forbidden, hashSecret, HttpError, notFound, raw, secureToken } from '@vw/sdk/server';
+import { type ModuleContext, assertFresh, badRequest, checkSecret, conflict, defineServerModule, forbidden, hashSecret, HttpError, nextStamp, notFound, raw, secureToken } from '@vw/sdk/server';
 import { newId, type Principal } from '@vw/sdk/shared';
 import { answerText, formInput, QUESTION_TYPES, toCsv, validateAnswers, type Question } from './schema';
 
@@ -17,7 +17,7 @@ interface FormRow {
   id: string; project_id: string; title: string; intro: string; thanks: string; questions: string; consent_text: string;
   ask_name: number; retention_days: number; status: 'draft' | 'open' | 'closed';
   token: string | null; password_hash: string | null; expires_at: string | null;
-  created_by_name: string; created_at: string; updated_at: string;
+  created_by_name: string; created_at: string; updated_at: string; updated_by_name: string | null;
 }
 interface ResponseRow {
   id: string; form_id: string; project_id: string; answers: string; respondent: string; via: string; consent_at: string | null; created_at: string;
@@ -45,6 +45,9 @@ export default defineServerModule({
       id TEXT PRIMARY KEY, form_id TEXT NOT NULL REFERENCES m_questionnaires_forms(id) ON DELETE CASCADE, project_id TEXT NOT NULL,
       answers TEXT NOT NULL, respondent TEXT NOT NULL, via TEXT NOT NULL, consent_at TEXT, created_at TEXT NOT NULL);
     CREATE INDEX m_questionnaires_responses_form ON m_questionnaires_responses(form_id, created_at)`
+  }, {
+    id: '002-updated-by',
+    sql: `ALTER TABLE m_questionnaires_forms ADD COLUMN updated_by_name TEXT`
   }],
 
   routes(r, ctx) {
@@ -82,9 +85,10 @@ export default defineServerModule({
       return toForm(load(req.projectId, id, req.principal), req.principal);
     });
 
-    r.put('/forms/:id', { level: 'manage', body: formInput }, (req) => {
+    r.put('/forms/:id', { level: 'manage', body: formInput.extend({ baseUpdatedAt: z.string().optional() }) }, (req) => {
       const f = load(req.projectId, req.params.id, req.principal);
       const b = req.body;
+      assertFresh(b.baseUpdatedAt, { updatedAt: f.updated_at, updatedByName: f.updated_by_name });
       // Nach den ersten Antworten dürfen Fragen nicht mehr entfernt oder umgetypt werden, sonst passen alte Antworten nicht mehr.
       if (count(f.id) > 0) {
         const before = JSON.parse(f.questions) as Question[];
@@ -93,8 +97,8 @@ export default defineServerModule({
           if (!now || now.type !== q.type) throw conflict(`Es gibt schon Antworten. Die Frage „${q.label}“ kann nicht mehr entfernt oder in der Art geändert werden.`);
         }
       }
-      ctx.db.run(`UPDATE m_questionnaires_forms SET title = ?, intro = ?, thanks = ?, questions = ?, consent_text = ?, ask_name = ?, retention_days = ?, updated_at = ? WHERE id = ?`,
-        b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)), b.consentText, +b.askName, b.retentionDays, new Date().toISOString(), f.id);
+      ctx.db.run(`UPDATE m_questionnaires_forms SET title = ?, intro = ?, thanks = ?, questions = ?, consent_text = ?, ask_name = ?, retention_days = ?, updated_at = ?, updated_by_name = ? WHERE id = ?`,
+        b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)), b.consentText, +b.askName, b.retentionDays, nextStamp(f.updated_at), who(req.principal), f.id);
       ctx.audit.log(req, 'questionnaire.updated', { id: f.id });
       return toForm(load(req.projectId, f.id, req.principal), req.principal);
     });
@@ -129,8 +133,8 @@ export default defineServerModule({
         hash = hashSecret(b.password);
       }
       const expires = b.expiresAt === undefined ? f.expires_at : b.expiresAt;
-      ctx.db.run('UPDATE m_questionnaires_forms SET status = ?, token = ?, password_hash = ?, expires_at = ?, updated_at = ? WHERE id = ?',
-        b.status, token, hash, expires, new Date().toISOString(), f.id);
+      ctx.db.run('UPDATE m_questionnaires_forms SET status = ?, token = ?, password_hash = ?, expires_at = ?, updated_at = ?, updated_by_name = ? WHERE id = ?',
+        b.status, token, hash, expires, nextStamp(f.updated_at), who(req.principal), f.id);
       ctx.audit.log(req, 'questionnaire.shared', { id: f.id, status: b.status, password: !!hash, expiresAt: expires, renewed: !!b.renewLink });
       return toForm(load(req.projectId, f.id, req.principal), req.principal);
     });
@@ -230,10 +234,12 @@ export default defineServerModule({
         answers: z.record(z.string(), z.unknown()),
         consent: z.boolean().default(false),
         /** Honigtopf gegen Bots: muss leer bleiben */
-        website: z.string().max(0).optional()
+        website: z.string().max(500).optional()
       })
     }, (req) => {
       const f = byToken(req.params.token);
+      // Bot erkannt: freundlich antworten, aber nichts speichern (sonst lernt der Bot dazu)
+      if (req.body.website) return { ok: true, thanks: f.thanks };
       if (f.password_hash && !checkSecret(req.body.password ?? '', f.password_hash)) throw forbidden('Das Passwort stimmt nicht.');
       const id = store(f, req.body.answers, req.body.consent, f.ask_name ? req.body.name || 'ohne Namen' : 'anonym', 'Link');
       ctx.audit.log({ projectId: f.project_id, principal: null }, 'questionnaire.answered', { id: f.id, via: 'Link' });

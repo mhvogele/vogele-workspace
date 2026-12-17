@@ -116,9 +116,13 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 export function useAction<A extends unknown[], R>(fn: (...a: A) => Promise<R>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // Sperre über eine Ref statt nur über den State: ein Doppelklick im selben Takt löst sonst zweimal aus.
+  const running = useRef(false);
   const run = useCallback(async (...a: A): Promise<R | undefined> => {
+    if (running.current) return undefined;
+    running.current = true;
     setBusy(true); setError(null);
-    try { return await fn(...a); } catch (e) { setError(e); return undefined; } finally { setBusy(false); }
+    try { return await fn(...a); } catch (e) { setError(e); return undefined; } finally { running.current = false; setBusy(false); }
   }, [fn]);
   return { run, busy, error, setError };
 }

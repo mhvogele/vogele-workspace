@@ -69,7 +69,7 @@ describe('Fragebögen teilen und beantworten', () => {
     const noConsent = await anon.post(`/api/public/m/questionnaires/f/${token}`, { answers: { name: 'GTG', ziel: 'Marke' } });
     expect(noConsent.status).toBe(400);
     const bot = await anon.post(`/api/public/m/questionnaires/f/${token}`, { answers: { name: 'GTG', ziel: 'Marke' }, consent: true, website: 'spam' });
-    expect(bot.status).toBe(400);
+    expect(bot.status).toBe(200); // still verworfen, siehe F-04
     const sent = await anon.post(`/api/public/m/questionnaires/f/${token}`, { name: 'Erika', answers: { name: 'GTG', ziel: 'Marke', kanal: ['Web'], note: 5 }, consent: true });
     expect(sent.status).toBe(200);
     expect(sent.json.thanks).toContain('Vielen Dank');
@@ -178,4 +178,27 @@ describe('Fragebögen teilen und beantworten', () => {
     // Entwurf lässt sich direkt speichern
     expect((await a.post(`${base(p.id)}/forms`, d.json)).status).toBe(200);
   });
+
+  it('F-03/F-04/F-11: Einwilligung ist Pflicht, Bots werden still verworfen, keine IP gespeichert', async () => {
+    const { a, p, f } = await setup();
+    const token = (await a.post(`${base(p.id)}/forms/${f.id}/share`, { status: 'open' })).json.link.split('/f/')[1];
+    const anon = t.client();
+    const url = `/api/public/m/questionnaires/f/${token}`;
+    const answers = { name: 'Firma', ziel: 'Leads' };
+    const noConsent = await anon.post(url, { answers });
+    expect(noConsent.status).toBe(400);
+    expect(noConsent.json.error).toMatch(/Datenschutzhinweis/);
+    const bot = await anon.post(url, { answers, consent: true, website: 'http://spam.example' });
+    expect(bot.status).toBe(200);
+    expect((await a.get(`${base(p.id)}/forms/${f.id}/responses`)).json).toHaveLength(0);
+    const ok = await anon.raw('POST', url, { answers, consent: true }, { 'x-forwarded-for': '198.51.100.23', 'user-agent': 'Testbrowser/1.0' });
+    expect(ok.status).toBe(200);
+    const rows = JSON.stringify(t.core.db.prepare('SELECT * FROM m_questionnaires_responses').all());
+    expect(rows).not.toContain('198.51.100.23');
+    expect(rows).not.toContain('127.0.0.1');
+    expect(rows).not.toContain('Testbrowser');
+    const log = JSON.stringify(t.core.db.prepare("SELECT * FROM audit WHERE action = 'questionnaire.answered'").all());
+    expect(log).not.toContain('198.51.100.23');
+  });
 });
+

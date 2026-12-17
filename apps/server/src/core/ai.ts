@@ -114,5 +114,6 @@ function translate(e: unknown): Error {
   if (e instanceof Anthropic.AuthenticationError) return new HttpError(502, 'Der Claude-Schlüssel ist ungültig. Bitte in den Admin-Einstellungen prüfen.', 'ai_auth');
   if (e instanceof Anthropic.RateLimitError) return new HttpError(429, 'Claude ist gerade ausgelastet. Bitte gleich noch einmal versuchen.', 'ai_rate');
   if (e instanceof Anthropic.APIError) return new HttpError(502, 'Claude ist gerade nicht erreichbar.', 'ai_error');
-  return e instanceof Error ? e : new Error(String(e));
+  // Alles andere (z. B. unlesbare Antwort): verständliche Meldung statt „Interner Fehler“
+  return new HttpError(502, 'Die Antwort von Claude konnte nicht verarbeitet werden. Bitte noch einmal versuchen.', 'ai_bad_output');
 }

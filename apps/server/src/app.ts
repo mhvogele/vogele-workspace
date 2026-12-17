@@ -24,7 +24,7 @@ export interface BuildOptions {
 
 export async function buildApp(config: Config, modules: ServerModule[], opts: BuildOptions = {}): Promise<{ app: FastifyInstance; core: Core }> {
   const core = new Core(config, modules, opts);
-  const app = Fastify({ logger: false, trustProxy: true, bodyLimit: 2 * 1024 * 1024 });
+  const app = Fastify({ logger: false, trustProxy: (_addr: string, hop: number) => hop < config.trustProxyHops, bodyLimit: 2 * 1024 * 1024 });
 
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 20 } });

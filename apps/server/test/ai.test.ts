@@ -53,4 +53,37 @@ describe('Claude im Workspace', () => {
     await a.put('/api/admin/settings', { aiEnabled: false });
     expect((await ask()).status).toBe(409);
   });
+
+  it('C-07: Ablehnung oder unlesbare Antwort gibt eine verständliche Meldung, nichts wird gespeichert', async () => {
+    t = await testApp([notes], { aiFactory: () => ({
+      beta: { messages: { create: async () => { throw new SyntaxError('Unexpected token < in JSON'); } } },
+      messages: { parse: async () => ({ parsed_output: null, stop_reason: 'refusal', usage: { input_tokens: 1, output_tokens: 0 } }) }
+    }) as any });
+    t.user('a@vogele.io', 'admin');
+    const a = await t.login('a@vogele.io');
+    const p = await project(a, ['notes']);
+    await enableClaude(a, p.id);
+    const r = await a.post(`/api/p/${p.id}/m/notes/draft`, { instruction: 'Schreib was' });
+    expect(r.status).toBe(502);
+    expect(r.json.error).toMatch(/Claude/);
+    expect(r.body).not.toMatch(/Unexpected token|SyntaxError/);
+    expect((await a.get(`/api/p/${p.id}/m/notes/notes`)).json).toHaveLength(0);
+  });
+
+  it('C-08: das Protokoll enthält Art und Tokenzahl, aber keinen Inhalt', async () => {
+    t = await testApp([notes], { aiFactory: fakeClaude({ text: 'Geheimer Entwurfstext' }) });
+    t.user('a@vogele.io', 'admin');
+    const a = await t.login('a@vogele.io');
+    const p = await project(a, ['notes']);
+    await enableClaude(a, p.id);
+    await a.post(`/api/p/${p.id}/m/notes/draft`, { instruction: 'Vertrauliche Anweisung zum Relaunch' });
+    const log = all<{ action: string; detail: string }>(t.core.db, "SELECT action, detail FROM audit WHERE action LIKE 'claude.%'");
+    expect(log).toHaveLength(1);
+    expect(log[0].action).toBe('claude.chat');
+    expect(JSON.parse(log[0].detail)).toMatchObject({ input: 10, output: 5 });
+    const everything = JSON.stringify(all(t.core.db, 'SELECT * FROM audit'));
+    expect(everything).not.toContain('Geheimer Entwurfstext');
+    expect(everything).not.toContain('Vertrauliche Anweisung');
+  });
 });
+

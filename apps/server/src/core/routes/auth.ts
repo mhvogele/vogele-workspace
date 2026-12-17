@@ -13,6 +13,8 @@ import { publicUser } from './users';
 
 export function authRoutes(app: FastifyInstance, core: Core) {
   const limiter = new RateLimiter(8, 15 * 60_000);
+  /** Zusätzlich je IP über alle Konten hinweg (gegen das Durchprobieren vieler E-Mails) */
+  const ipLimiter = new RateLimiter(40, 15 * 60_000);
 
   /** Wer bin ich? Für die Oberfläche beim Start. */
   app.get('/api/me', async (req) => {
@@ -27,10 +29,13 @@ export function authRoutes(app: FastifyInstance, core: Core) {
   app.post('/api/login', async (req, reply) => {
     const body = parse(z.object({ email: z.string().trim().toLowerCase(), password: z.string() }), req.body);
     const key = `${clientIp(req)}|${body.email}`;
-    if (limiter.blocked(key)) throw new HttpError(429, 'Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.', 'rate');
+    if (limiter.blocked(key) || ipLimiter.blocked(clientIp(req))) throw new HttpError(429, 'Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.', 'rate');
     const u = get<UserRow>(core.db, 'SELECT * FROM users WHERE email = ?', body.email);
-    if (!u || !u.active || !verifyPassword(body.password, u.password_hash)) {
+    // Passwort immer prüfen (bei unbekannten Konten gegen einen Vergleichs-Hash), damit die Antwortzeit nichts verrät
+    const ok = verifyPassword(body.password, u?.password_hash);
+    if (!u || !u.active || !ok) {
       limiter.fail(key);
+      ipLimiter.fail(clientIp(req));
       throw new HttpError(401, 'E-Mail oder Passwort stimmt nicht.', 'login_failed');
     }
     limiter.reset(key);
@@ -74,6 +79,8 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     const problem = passwordProblem(body.next);
     if (problem) throw new HttpError(400, problem);
     run(core.db, 'UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(body.next), me.id);
+    // Alle anderen Anmeldungen beenden (z. B. falls das alte Passwort bekannt war)
+    core.auth.destroyAllFor('user', me.id, req.cookies?.[SESSION_COOKIE]);
     core.audit.write({ projectId: null, principal: me, action: 'password.changed' });
     return { ok: true };
   });

@@ -120,4 +120,58 @@ describe('Freigaben', () => {
     expect((await a.del(`${base(p.id)}/items/${item.id}`)).status).toBe(200);
     expect((await a.get(v1.url)).status).toBe(404);
   });
+
+  it('A-07: Änderungswunsch braucht Kommentar oder offene Markierung', async () => {
+    const { p, item, v1, kunde } = await setup();
+    const r = await kunde.post(`${base(p.id)}/items/${item.id}/decide`, { versionId: v1.id, decision: 'changes', name: 'Erika Muster', confirm: true });
+    expect(r.status).toBe(400);
+    await kunde.post(`${base(p.id)}/versions/${v1.id}/marks`, { x: 0.5, y: 0.5, text: 'Logo größer' });
+    expect((await kunde.post(`${base(p.id)}/items/${item.id}/decide`, { versionId: v1.id, decision: 'changes', name: 'Erika Muster', confirm: true })).status).toBe(200);
+  });
+
+  it('A-09: archiviertes Element nimmt keine Version, Markierung oder Entscheidung an', async () => {
+    const { a, p, item, v1, kunde } = await setup();
+    await a.patch(`${base(p.id)}/items/${item.id}`, { archived: true });
+    expect((await a.upload(`${base(p.id)}/items/${item.id}/versions`, [{ name: 'v2.png', mime: 'image/png', data: PNG }])).status).toBe(409);
+    expect((await kunde.post(`${base(p.id)}/versions/${v1.id}/marks`, { x: 0.1, y: 0.1, text: 'x' })).status).toBe(409);
+    expect((await kunde.post(`${base(p.id)}/items/${item.id}/decide`, { versionId: v1.id, decision: 'approved', name: 'Erika Muster', confirm: true })).status).toBe(409);
+  });
+
+  it('A-10/G-09: Markierungen gehören zur Version; Entscheidung über alte Version gibt 409', async () => {
+    const { a, p, item, v1, kunde } = await setup();
+    await kunde.post(`${base(p.id)}/versions/${v1.id}/marks`, { x: 0.1, y: 0.1, text: 'zu v1' });
+    const v2 = (await a.upload(`${base(p.id)}/items/${item.id}/versions`, [{ name: 'v2.png', mime: 'image/png', data: PNG }])).json;
+    await kunde.post(`${base(p.id)}/versions/${v2.id}/marks`, { x: 0.2, y: 0.2, text: 'zu v2' });
+    const marks = (await kunde.get(`${base(p.id)}/items/${item.id}`)).json.marks as { versionId: string; text: string }[];
+    expect(marks.filter((m) => m.versionId === v1.id).map((m) => m.text)).toEqual(['zu v1']);
+    expect(marks.filter((m) => m.versionId === v2.id).map((m) => m.text)).toEqual(['zu v2']);
+    const old = await kunde.post(`${base(p.id)}/items/${item.id}/decide`, { versionId: v1.id, decision: 'approved', name: 'Erika Muster', confirm: true });
+    expect(old.status).toBe(409);
+    expect(old.json.error).toContain('Version 2');
+  });
+
+  it('G-10/G-11/G-12: gleichzeitige Uploads, Markierungen und Entscheidungen gehen nicht verloren', async () => {
+    const { a, p, item, v1, kunde } = await setup();
+    const zweiter = (await t.guest(a, p.id, { approvals: 'comment' })).c;
+    await Promise.all([
+      kunde.post(`${base(p.id)}/versions/${v1.id}/marks`, { x: 0.1, y: 0.1, text: 'eins' }),
+      zweiter.post(`${base(p.id)}/versions/${v1.id}/marks`, { x: 0.3, y: 0.3, text: 'zwei' })
+    ]);
+    expect((await a.get(`${base(p.id)}/items/${item.id}`)).json.marks).toHaveLength(2);
+
+    const decisions = await Promise.all([
+      kunde.post(`${base(p.id)}/items/${item.id}/decide`, { versionId: v1.id, decision: 'approved', name: 'Erika Muster', confirm: true }),
+      zweiter.post(`${base(p.id)}/items/${item.id}/decide`, { versionId: v1.id, decision: 'changes', comment: 'Farbe', name: 'Max Muster', confirm: true })
+    ]);
+    expect(decisions.map((d) => d.status)).toEqual([200, 200]);
+    const detail = (await a.get(`${base(p.id)}/items/${item.id}`)).json;
+    expect(detail.decisions).toHaveLength(2);
+    // Status folgt der späteren Entscheidung
+    expect(detail.status).toBe(detail.decisions[0].decision);
+
+    const ups = await Promise.all([1, 2, 3].map((i) => a.upload(`${base(p.id)}/items/${item.id}/versions`, [{ name: `v${i}.png`, mime: 'image/png', data: PNG }])));
+    expect(ups.map((u) => u.status)).toEqual([200, 200, 200]);
+    expect(ups.map((u) => u.json.number).sort()).toEqual([2, 3, 4]);
+  });
 });
+

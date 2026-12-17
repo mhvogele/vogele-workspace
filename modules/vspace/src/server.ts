@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { badRequest, defineServerModule, HttpError, notFound, raw, secureToken, type ModuleContext } from '@vw/sdk/server';
+import { assertFresh, badRequest, defineServerModule, HttpError, nextStamp, notFound, raw, secureToken, type ModuleContext } from '@vw/sdk/server';
 import { newId, type Principal } from '@vw/sdk/shared';
 import { contentType, loadFramework, type Framework } from './framework';
 import { deckInput, renderHtml, slugify, toConfig, toMeta, type DeckInput, type Station } from './config';
@@ -96,7 +96,7 @@ export default defineServerModule({
       if (!fw().team.some((t) => t.key === data.contact)) throw badRequest('Unbekannter Ansprechpartner.');
       const known = new Set(images(d.id).map((i) => `img/${i.name}`));
       for (const s of data.stations) if (s.type === 'cx' && s.image && !known.has(s.image) && s.image !== 'img/platzhalter.jpg') throw badRequest(`Bild ${s.image} gibt es in dieser Präsentation nicht.`);
-      ctx.db.run('UPDATE m_vspace_decks SET data = ?, updated_by_name = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), who(p), new Date().toISOString(), d.id);
+      ctx.db.run('UPDATE m_vspace_decks SET data = ?, updated_by_name = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), who(p), nextStamp(d.updated_at), d.id);
     };
 
     r.get('/info', { level: 'view' }, () => ({
@@ -120,9 +120,11 @@ export default defineServerModule({
       return toDeck(load(req.projectId, id, req.principal), req.principal);
     });
 
-    r.put('/decks/:id', { level: 'manage', body: deckInput }, (req) => {
+    r.put('/decks/:id', { level: 'manage', body: deckInput.and(z.object({ baseUpdatedAt: z.string().optional() })) }, (req) => {
       const d = load(req.projectId, req.params.id, req.principal);
-      save(d, req.body, req.principal);
+      const { baseUpdatedAt, ...data } = req.body;
+      assertFresh(baseUpdatedAt, { updatedAt: d.updated_at, updatedByName: d.updated_by_name });
+      save(d, data as DeckInput, req.principal);
       ctx.audit.log(req, 'vspace.updated', { id: d.id });
       return toDeck(load(req.projectId, d.id, req.principal), req.principal);
     });
@@ -277,6 +279,12 @@ export default defineServerModule({
   onProjectDelete(projectId, ctx) {
     ctx.db.run('DELETE FROM m_vspace_images WHERE project_id = ?', projectId);
     ctx.db.run('DELETE FROM m_vspace_decks WHERE project_id = ?', projectId);
+  },
+
+  /** Bilder nicht freigeschalteter Präsentationen sieht nur VOGELE. */
+  canReadFile(fileId, principal, ctx) {
+    if (principal.kind === 'user') return true;
+    return !!ctx.db.get(`SELECT 1 FROM m_vspace_images i JOIN m_vspace_decks d ON d.id = i.deck_id WHERE i.file_id = ? AND d.visible = 1`, fileId);
   },
 
   assistantContext(projectId, ctx) {

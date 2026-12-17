@@ -13,8 +13,15 @@ export function hashPassword(password: string): string {
   return `scrypt$${SCRYPT_N}$${salt.toString('base64url')}$${hash.toString('base64url')}`;
 }
 
+/** Fester Vergleichs-Hash, damit unbekannte Konten genauso lange brauchen wie falsche Passwörter. */
+let dummyHash: string | null = null;
+
 export function verifyPassword(password: string, stored: string | null | undefined): boolean {
-  if (!stored) return false;
+  if (!stored) {
+    dummyHash ??= hashPassword('kein-konto-vorhanden');
+    verifyPassword(password, dummyHash);
+    return false;
+  }
   const [algo, n, salt, hash] = stored.split('$');
   if (algo !== 'scrypt' || !salt || !hash) return false;
   const expected = Buffer.from(hash, 'base64url');

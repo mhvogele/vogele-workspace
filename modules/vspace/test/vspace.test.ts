@@ -177,6 +177,37 @@ describe('V-SPACE im Workspace', () => {
   });
 });
 
+describe('V-SPACE Angriffe und Kopien', () => {
+  it('V-07: Pfad-Tricks in der Auslieferung führen nicht aus dem Framework heraus', async () => {
+    const { a, p, d } = await setup();
+    const share = (await a.post(`${base(p.id)}/decks/${d.id}/share`, { link: 'create' })).json.shareUrl as string;
+    const pub = new URL(share).pathname;
+    const anon = t.client();
+    for (const trick of ['../../../../package.json', '..%2f..%2f..%2fpackage.json', '%2e%2e/%2e%2e/FRAMEWORK.json', 'img/../../src/server.ts', '/etc/passwd', 'img/%00.jpg', '....//....//package.json']) {
+      for (const url of [`${base(p.id)}/decks/${d.id}/view/${trick}`, `${pub}${trick}`]) {
+        const r = url.startsWith('/api/public') ? await anon.get(url) : await a.get(url);
+        expect([400, 404], url).toContain(r.status);
+        expect(r.body).not.toMatch(/"name": "|root:|defineServerModule/);
+      }
+    }
+    expect((await anon.get(`${pub}audio/ambient3.mp3`)).status).toBe(200);
+  });
+
+  it('V-09: Kopie hat eigene Bilder, Löschen der Kopie lässt das Original unberührt', async () => {
+    const { a, p, d } = await setup();
+    await a.upload(`${base(p.id)}/decks/${d.id}/images`, [{ name: 'foto.jpg', mime: 'image/jpeg', data: JPG }]);
+    const copy = (await a.post(`${base(p.id)}/decks/${d.id}/duplicate`)).json;
+    const orig = (await a.get(`${base(p.id)}/decks/${d.id}`)).json;
+    expect(copy.images).toHaveLength(1);
+    expect(copy.images[0].id).not.toBe(orig.images[0].id);
+    const fileOf = (iid: string) => (t.core.db.prepare('SELECT file_id FROM m_vspace_images WHERE id = ?').get(iid) as { file_id: string }).file_id;
+    expect(fileOf(copy.images[0].id)).not.toBe(fileOf(orig.images[0].id));
+    expect((await a.del(`${base(p.id)}/decks/${copy.id}`)).status).toBe(200);
+    expect((await a.get(orig.images[0].url)).status).toBe(200);
+    expect((await a.get(`/api/files/${fileOf(orig.images[0].id)}`)).status).toBe(200);
+  });
+});
+
 /** Dateinamen aus dem zentralen Verzeichnis eines ZIP lesen */
 function listZip(buf: Buffer): string[] {
   const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));

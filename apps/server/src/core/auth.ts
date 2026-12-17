@@ -42,8 +42,9 @@ export class Auth {
     run(this.db, 'DELETE FROM sessions WHERE id = ?', hashToken(token));
   }
 
-  destroyAllFor(kind: 'user' | 'guest', subjectId: string) {
-    run(this.db, 'DELETE FROM sessions WHERE kind = ? AND subject_id = ?', kind, subjectId);
+  destroyAllFor(kind: 'user' | 'guest', subjectId: string, exceptToken?: string) {
+    if (exceptToken) run(this.db, 'DELETE FROM sessions WHERE kind = ? AND subject_id = ? AND id <> ?', kind, subjectId, hashToken(exceptToken));
+    else run(this.db, 'DELETE FROM sessions WHERE kind = ? AND subject_id = ?', kind, subjectId);
   }
 
   purgeExpired() {

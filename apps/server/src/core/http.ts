@@ -78,6 +78,9 @@ export function sendStoredFile(core: Core, reply: FastifyReply, fileId: string, 
   return reply.send(core.files.read(fileId));
 }
 
+/** Standard-Richtlinie: keine fremden Server, keine Inline-Skripte, keine Einbettung durch fremde Seiten. */
+export const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+
 /** Gemeinsame Hooks: Anmeldung auflösen, Schutz gegen Cross-Site-Anfragen, Fehlerformat, Sicherheits-Header. */
 export function installHttpBasics(app: FastifyInstance, core: Core) {
   app.decorateRequest('principal', null);
@@ -97,6 +100,8 @@ export function installHttpBasics(app: FastifyInstance, core: Core) {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     if (core.config.secureCookies) reply.header('Strict-Transport-Security', 'max-age=31536000');
+    // Oberfläche und API: nur eigene Quellen. Module (V-SPACE) setzen bei Bedarf eine eigene Richtlinie.
+    if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', CSP);
     return payload;
   });
 

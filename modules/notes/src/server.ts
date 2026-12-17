@@ -5,7 +5,7 @@
  * dürfen sie eigene Notizen schreiben. Interne Notizen (internal = 1) sieht nur VOGELE.
  */
 import { z } from 'zod';
-import { defineServerModule, notFound, forbidden } from '@vw/sdk/server';
+import { assertFresh, defineServerModule, forbidden, nextStamp, notFound } from '@vw/sdk/server';
 import { newId, type Principal } from '@vw/sdk/shared';
 
 interface NoteRow {
@@ -29,7 +29,9 @@ const noteUpdate = z.object({
   title: z.string().trim().max(200).optional(),
   body: z.string().max(200_000).optional(),
   pinned: z.boolean().optional(),
-  internal: z.boolean().optional()
+  internal: z.boolean().optional(),
+  /** Stand, auf dem die Änderung beruht (Schutz gegen Überschreiben) */
+  baseUpdatedAt: z.string().optional()
 });
 
 const isStaff = (p: Principal) => p.kind === 'user';
@@ -84,10 +86,11 @@ export default defineServerModule({
       const n = load(req.projectId, req.params.id, req.principal);
       if (!mayEdit(n, req.principal)) throw forbidden('Diese Notiz kann nur VOGELE ändern.');
       const b = req.body;
+      assertFresh(b.baseUpdatedAt, { updatedAt: n.updated_at, updatedByName: n.updated_by_name });
       ctx.db.run(`UPDATE m_notes_notes SET title = COALESCE(?, title), body = COALESCE(?, body), pinned = COALESCE(?, pinned),
         internal = COALESCE(?, internal), updated_by_name = ?, updated_at = ? WHERE id = ?`,
         b.title ?? null, b.body ?? null, b.pinned === undefined ? null : +b.pinned,
-        b.internal === undefined || !isStaff(req.principal) ? null : +b.internal, who(req.principal), new Date().toISOString(), n.id);
+        b.internal === undefined || !isStaff(req.principal) ? null : +b.internal, who(req.principal), nextStamp(n.updated_at), n.id);
       ctx.audit.log(req, 'note.updated', { id: n.id });
       return toNote(load(req.projectId, n.id, req.principal));
     });

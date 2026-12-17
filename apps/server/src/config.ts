@@ -19,6 +19,8 @@ export interface Config {
   publicUrl: string;
   /** Cookies nur über HTTPS (im Betrieb immer true) */
   secureCookies: boolean;
+  /** Wie viele Proxys vor dem Server stehen (Mittwald: 1). Bestimmt, welcher X-Forwarded-For-Eintrag als Client-IP zählt. */
+  trustProxyHops: number;
   /** Maximale Uploadgröße in MB */
   maxUploadMb: number;
   /** Ordner mit der gebauten Oberfläche (apps/web/dist) */
@@ -53,6 +55,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     adminEmail: (env.ADMIN_EMAIL ?? '').trim().toLowerCase(),
     publicUrl: (env.PUBLIC_URL ?? 'http://localhost:3000').replace(/\/$/, ''),
     secureCookies: (env.PUBLIC_URL ?? '').startsWith('https://'),
+    trustProxyHops: Number(env.TRUST_PROXY_HOPS ?? 1),
     maxUploadMb: Number(env.MAX_UPLOAD_MB ?? 50),
     webDir: env.WEB_DIR ?? path.resolve(here, '../../web/dist'),
     modulesDir: env.MODULES_DIR ?? path.resolve(here, '../../../modules'),
@@ -62,5 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     ...overrides
   };
   if (cfg.appSecret.length < 32) throw new Error('APP_SECRET muss mindestens 32 Zeichen lang sein.');
+  // Mit dem Entwicklungs-Schlüssel wären gespeicherte Geheimnisse (Claude-Schlüssel) für jeden entschlüsselbar.
+  if (cfg.secureCookies && !cfg.testing && cfg.appSecret.startsWith('dev-secret')) throw new Error('APP_SECRET fehlt. Im Betrieb (https) ist ein eigener geheimer Schlüssel Pflicht.');
   return cfg;
 }
