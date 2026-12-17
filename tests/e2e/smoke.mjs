@@ -58,6 +58,56 @@ try {
   await page.getByRole('heading', { name: 'Website-Relaunch' }).waitFor();
   const slug = page.url().split('/p/')[1].split('/')[0];
 
+  step('Website: Sitemap bauen');
+  await page.getByRole('tab', { name: 'Website' }).click();
+  await page.locator('.ws-pc', { hasText: 'Startseite' }).waitFor();
+  await page.locator('.ws-bar').getByRole('button', { name: '+ Seite' }).click();
+  await page.waitForFunction(() => document.activeElement?.id === 'ws-title');
+  await page.locator('#ws-title').fill('Leistungen');
+  await page.locator('#ws-title').press('Enter');
+  await page.locator('.ws-pc', { hasText: 'Leistungen' }).waitFor();
+  await page.locator('.ws-bar').getByRole('button', { name: '+ Seite' }).click();
+  await page.waitForFunction(() => document.activeElement?.id === 'ws-title');
+  await page.locator('#ws-title').fill('Kontakt');
+  await page.locator('#ws-title').press('Enter');
+  await page.locator('.ws-pc', { hasText: 'Kontakt' }).waitFor();
+  await page.getByRole('button', { name: 'Rechtliche Seite' }).click();
+  await page.waitForFunction(() => document.activeElement?.id === 'ws-title');
+  await page.locator('#ws-title').fill('Impressum');
+  await page.locator('#ws-title').press('Enter');
+  await page.locator('.ws-pc', { hasText: 'Impressum' }).waitFor();
+  // Block auf „Leistungen“ über das Seitenpanel
+  await page.getByRole('button', { name: 'Einpassen' }).click();
+  await page.locator('.ws-pc', { hasText: 'Leistungen' }).locator('.ws-pch').click();
+  await page.locator('.ws-side').getByRole('button', { name: '+ Block' }).click();
+  await page.waitForFunction(() => document.activeElement?.id === 'ws-label');
+  await page.locator('#ws-label').fill('Hero');
+  await page.locator('#ws-label').press('Enter');
+  await page.locator('.ws-bk', { hasText: 'Hero' }).waitFor();
+  await page.locator('.ws-side .ws-sw button[title="Petrol"]').click();
+  await page.locator('.ws-side .ws-edit').click();
+  await page.keyboard.type('Wir dichten ab. [Zahl bestätigen]');
+  await page.locator('.ws-side').getByRole('button', { name: 'Speichern' }).click();
+  await page.locator('.toast', { hasText: 'Text gespeichert' }).waitFor();
+  await page.locator('.ws-bk', { hasText: 'Hero' }).locator('i.q').waitFor();
+  // „Kontakt“ per Drag & Drop unter „Leistungen“ hängen
+  await page.locator('.ws-side .x').click();
+  await page.getByRole('button', { name: 'Einpassen' }).click();
+  const src = await page.locator('.ws-pc', { hasText: 'Kontakt' }).locator('.ws-pch').boundingBox();
+  const dst = await page.locator('.ws-pc', { hasText: 'Leistungen' }).locator('.ws-pch').boundingBox();
+  await page.mouse.move(src.x + src.width / 2, src.y + src.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(src.x + src.width / 2 + 20, src.y + src.height / 2 + 10, { steps: 4 });
+  await page.mouse.move(dst.x + dst.width / 2, dst.y + dst.height / 2 + 20, { steps: 12 });
+  await page.mouse.up();
+  await page.locator('.toast', { hasText: 'verschoben' }).waitFor();
+  await page.screenshot({ path: `${OUT}/02a-sitemap.png` });
+  // Textansicht
+  await page.getByRole('tab', { name: 'Texte' }).click();
+  await page.locator('.ws-node', { hasText: 'Leistungen' }).click();
+  await page.locator('.ws-blockcard', { hasText: 'Hero' }).getByText('Wir dichten ab.').waitFor();
+  await page.screenshot({ path: `${OUT}/02b-texte.png` });
+
   step('Notiz schreiben');
   await page.getByRole('tab', { name: 'Notizen' }).click();
   await page.getByRole('button', { name: 'Neue Notiz' }).click();
@@ -131,6 +181,20 @@ try {
   await g.getByRole('button', { name: 'Freigeben' }).click();
   await g.locator('.badge', { hasText: 'freigegeben' }).first().waitFor();
   await g.screenshot({ path: `${OUT}/06-kunde-freigabe.png` });
+  step('Kunde ergänzt Text in der Website, darf die Struktur nicht ändern');
+  await g.getByRole('tab', { name: 'Website' }).click();
+  await g.locator('.ws-pc', { hasText: 'Leistungen' }).waitFor();
+  if (await g.locator('.ws-addb').count()) throw new Error('Kunde sieht „+ Block“');
+  await g.getByRole('tab', { name: 'Texte' }).click();
+  await g.locator('.ws-node', { hasText: 'Leistungen' }).click();
+  const ed = g.locator('.ws-blockcard', { hasText: 'Hero' }).locator('.ws-edit');
+  await ed.click();
+  await g.keyboard.press('End');
+  await g.keyboard.type(' Seit 1980.');
+  await g.locator('.ws-blockcard', { hasText: 'Hero' }).getByRole('button', { name: 'Speichern' }).click();
+  await g.locator('.toast', { hasText: 'Text gespeichert' }).waitFor();
+  await g.screenshot({ path: `${OUT}/06b-kunde-texte.png` });
+
   const tabs = await g.getByRole('tab').allTextContents();
   if (tabs.includes('Einstellungen')) throw new Error('Kunde sieht Einstellungen');
 

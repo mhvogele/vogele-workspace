@@ -8,5 +8,6 @@ import notes from '@vw/module-notes/server';
 import questionnaires from '@vw/module-questionnaires/server';
 import approvals from '@vw/module-approvals/server';
 import vspace from '@vw/module-vspace/server';
+import website from '@vw/module-website/server';
 
-export const serverModules: ServerModule[] = [notes, questionnaires, approvals, vspace];
+export const serverModules: ServerModule[] = [website, notes, questionnaires, approvals, vspace];

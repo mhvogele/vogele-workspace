@@ -11,6 +11,7 @@ Eine Arbeitsumgebung für Kundenprojekte der Designagentur VOGELE – auf einer 
 
 | Modul | Was es kann | Kunden |
 |---|---|---|
+| **Website** | Sitemap-Builder per Drag & Drop (Seiten, Blöcke, 6 Farben, „+“-Griffe, Hintergrund), Textansicht mit Editor je Block, Anhänge, Verlauf, Papierkorb, Export Word/PDF/Markdown, Struktur aus einem anderen Projekt übernehmen | Sitemap ansehen; mit Schreibrecht Texte und Anhänge hinterlegen |
 | **Notizen** | Markdown-Notizen je Projekt, anheften, intern markieren, Claude schreibt/überarbeitet | ansehen oder eigene Notizen schreiben |
 | **Fragebögen** | Baukasten mit 9 Fragetypen, öffentlicher Link (Passwort, Ablauf), Auswertung, CSV, Löschfristen, Claude-Entwurf | offene Fragebögen ansehen oder beantworten |
 | **Freigaben** | Entwürfe (PDF/PNG/JPG/WebP) mit Versionen, Markierungen direkt im Bild, Freigabe oder Änderungswunsch, unveränderliches Protokoll | ansehen oder markieren und entscheiden |

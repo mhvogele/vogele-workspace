@@ -68,6 +68,9 @@ Regeln:
 - Dateien über `ctx.files`, Claude über `ctx.ai`, Protokoll über `ctx.audit`, Ereignisse über `ctx.events`.
 - Öffentliche Seiten (ohne Anmeldung) über `publicRoutes`; dort selbst Token/Passwort/Ablauf prüfen.
 - `maintenance(ctx)` läuft täglich (z. B. Löschfristen).
+- Gleichzeitiges Bearbeiten: `baseUpdatedAt` annehmen und mit `assertFresh()` prüfen, neuen Stand mit `nextStamp()` setzen.
+- Verlauf: `ctx.history.record({ projectId, kind, entityId, data, byName })` bei jedem Speichern; Routen `…/history`, `…/history/:rid`, `…/restore/:rid` nach dem Muster der Notizen.
+- Andere Projekte: `ctx.access.level(principal, projectId)` und `ctx.access.projects(principal)` (z. B. Vorlage aus einem anderen Projekt übernehmen). Liefert nur Projekte, in denen das Modul an ist und die Person Zugriff hat.
 
 Verfügbare Bausteine stehen in `packages/sdk/src/server.ts` (vollständig kommentiert).
 

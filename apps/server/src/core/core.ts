@@ -78,6 +78,17 @@ export class Core {
         },
         ai: this.ai.service(),
         history: historyFor(this.db, def.id),
+        access: {
+          level: (principal, projectId) => {
+            const on = this.db.prepare('SELECT 1 FROM project_modules WHERE project_id = ? AND module_id = ?').get(projectId, def.id);
+            return on ? this.auth.level(principal, projectId, def.id, def.guestLevels) : 'none';
+          },
+          projects: (principal) => {
+            const rows = this.db.prepare(`SELECT p.id, p.name, p.client FROM projects p JOIN project_modules m ON m.project_id = p.id
+              WHERE m.module_id = ? ORDER BY p.name`).all(def.id) as { id: string; name: string; client: string }[];
+            return rows.filter((r) => this.auth.level(principal, r.id, def.id, def.guestLevels) !== 'none').map((r) => ({ id: r.id, name: r.name, client: r.client }));
+          }
+        },
         settings: {
           get: (key, fallback) => this.settings.get(`module:${def.id}`, key, fallback),
           set: (key, value) => this.settings.set(`module:${def.id}`, key, value)

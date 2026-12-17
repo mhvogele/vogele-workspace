@@ -5,9 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach
 ## [Unveröffentlicht]
 
 ### Neu
+- Modul **Website**: Sitemap-Builder (Drag & Drop, „+“-Griffe, Palette SB 2026, Hintergrund Raum/Hell/Farbe/Bild, „Nur Seiten“, Zoom, Ansicht teilen) und Textansicht mit Editor je Block (Kicker, Headline, Zwischenüberschrift, Liste), Anhänge bis 25 MB, Verlauf, Papierkorb (30 Tage), Export Word/PDF/Markdown, Struktur aus einem anderen Projekt übernehmen. Kunden sehen die Sitemap und schreiben mit Schreibrecht Texte.
+- Verlauf mit Wiederherstellen für Notizen, Fragebögen, V-SPACE und Website-Texte.
+- Anzeige, wer gerade dasselbe offen hat oder bearbeitet.
+- Eigene Bestätigungs- und Eingabefenster statt der Browser-Dialoge.
+- SDK: `ctx.history`, `ctx.access.level()`, `ctx.access.projects()`.
 - Schutz gegen stilles Überschreiben: Notizen, Fragebögen und V-SPACE melden 409 mit Name und Zeit, wenn inzwischen jemand anderes gespeichert hat.
 - Prüfsummen für Migrationen: eine nachträglich geänderte Migration stoppt den Start mit Meldung.
-- Rund 50 neue Tests aus dem Testfall-Katalog; Texte/Sitemap als ausstehend markiert.
+- Tests aus dem Testfall-Katalog, jetzt ohne ausstehende Fälle (141 Tests); Browser-Durchstich mit Sitemap und Kundentext.
 
 ### Sicherheit
 - Markdown: Anführungszeichen in Links maskiert (XSS).

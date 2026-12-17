@@ -43,6 +43,26 @@ Stufen: `view < comment < edit < manage` (manage = VOGELE-Konto mit Projektzugri
 - `GET /api/admin/audit`
 - `GET /api/health`
 
+## Modul `website`
+
+Geschützt unter `/api/p/:projectId/m/website`:
+
+- `GET /site` – ab `view`: Seiten, Blöcke mit Text und Anhängen, Hintergrund, Stand (`rev`). Legt beim ersten Aufruf eine leere Startseite an.
+- `GET /rev` – ab `view`: nur der Stand (zum Nachsehen, ob sich etwas geändert hat)
+- `POST /ops` – `manage`: `{ ops: [...] }`, bis 50 Änderungen, alles oder nichts. Arten: `page.add`, `page.move`, `page.update`, `page.delete`, `page.restore`, `block.add`, `block.move`, `block.update`, `block.delete`, `block.restore`, `bg`. Antwort wie `/site` plus `created` (neue IDs).
+- `GET /trash` – `manage`: Papierkorb
+- `GET /blocks/:id` – ab `view`
+- `PUT /blocks/:id/text` – ab `edit`: `{ html, baseUpdatedAt }`, 409 bei veraltetem Stand
+- `GET /blocks/:id/history`, `GET /blocks/:id/history/:rid` – ab `view`
+- `POST /blocks/:id/restore/:rid` – ab `edit`
+- `POST /blocks/:id/files` – ab `edit`, Upload (PNG, JPG, WebP, GIF, PDF, DOC, DOCX, je bis 25 MB, Inhalt wird geprüft)
+- `GET /files/:fid` – ab `view`; `DELETE /files/:fid` – ab `edit` (Kunden nur eigene)
+- `POST /backgrounds` – `manage`, Hintergrundbild
+- `GET /export?format=md|doc|html` – ab `view` (html = Druckansicht für PDF)
+- `GET /blueprints` – `manage`: Projekte, aus denen die Struktur übernommen werden kann
+- `POST /copy-structure` – `manage`: `{ fromProjectId }`, nur in ein leeres Projekt, nur Struktur
+- `POST /blocks/:id/draft` – `manage`, Claude-Entwurf
+
 ## Modul `notes`
 
 Geschützt unter `/api/p/:projectId/m/notes`:

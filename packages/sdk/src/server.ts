@@ -203,6 +203,15 @@ export interface ModuleContext {
   readonly settings: ModuleSettings;
   /** Verlauf: frühere Fassungen von Datensätzen speichern und wiederherstellen */
   readonly history: HistoryService;
+  /**
+   * Rechte in einem anderen Projekt prüfen (z. B. Vorlage aus Projekt X übernehmen).
+   * Liefert 'none', wenn das Modul dort nicht eingeschaltet ist.
+   */
+  readonly access: {
+    level(principal: Principal, projectId: string): Level;
+    /** Projekte, in denen dieses Modul an ist und die Person mindestens Leserecht hat (z. B. zur Auswahl einer Vorlage) */
+    projects(principal: Principal): { id: string; name: string; client: string }[];
+  };
   /** Öffentliche Basis-URL des Workspace, z. B. https://workspace.vogele.io */
   readonly publicUrl: string;
   /** Datei-Pfad für feste, mitgelieferte Dateien des Moduls (nur lesen) */

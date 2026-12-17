@@ -10,7 +10,7 @@ packages/
   sdk/           Vertrag zwischen Kern und Modulen (Server: server.ts, Oberfläche: web.ts, gemeinsam: shared.ts)
   ui/            Gemeinsame Oberflächen-Bausteine und Gestaltung (VOGELE-Look)
 modules/
-  notes/ questionnaires/ approvals/ vspace/
+  website/ notes/ questionnaires/ approvals/ vspace/
     src/server.ts   Server-Teil (Tabellen, Routen, Wartung)
     src/web.tsx     Oberflächen-Teil (Reiter im Projekt, öffentliche Seiten)
     test/           Tests des Moduls
@@ -96,3 +96,29 @@ Kunden haben nie Zugriff auf Claude. Entwürfe werden nie automatisch gespeicher
 React + React Router. Die Shell (`apps/web`) kennt nur das SDK; jedes Modul liefert eine `View`
 (Reiter im Projekt) und optional öffentliche Seiten (`/o/<modul>/<pfad>`). Gestaltung in `packages/ui`:
 dunkler Raum wie im V-SPACE, Schrift Commissioner (lokal ausgeliefert), eckige Formen, Farben aus der Palette „SB 2026“.
+
+## Gemeinsame Bausteine für gleichzeitiges Arbeiten
+
+- **Schutz gegen Überschreiben:** Beim Speichern schickt die Oberfläche den geladenen Stand mit (`baseUpdatedAt`).
+  Hat inzwischen jemand anderes gespeichert, antwortet der Server mit 409 (`code: 'stale'`, Name und Zeit);
+  die Oberfläche zeigt `ConflictHint` mit „Neu laden“. Helfer: `assertFresh()` und `nextStamp()` im SDK.
+- **Verlauf:** Kern-Tabelle `revisions`, im Modul über `ctx.history` (`record`, `list`, `get`, `drop`).
+  Bis zu 50 Fassungen je Datensatz. Wiederherstellen legt eine neue Fassung an, nichts geht verloren.
+  Oberfläche: `HistoryPanel` aus `@vw/ui`.
+- **Anwesenheit:** `POST /api/projects/:id/presence` mit `resource` (z. B. `website:page:abc`), gehalten im
+  Speicher, 45 Sekunden gültig. Oberfläche: `usePresence()` und `PresenceBar` aus `@vw/ui`.
+- **Dialoge:** `useDialog()` (`confirm`, `prompt`) statt der Browser-Dialoge.
+
+## Modul Website
+
+Ein Modul mit zwei Ansichten auf dieselben Daten (Seiten, Blöcke, Texte), weil Module keine Tabellen teilen:
+
+- **Sitemap** (`sitemap.tsx`): Karten absolut in einer „Welt“, verschoben und gezoomt per CSS-Transform.
+  Kartenhöhen werden nach dem Rendern gemessen, daraus entsteht das Baum-Layout (`layout()`).
+  Strukturänderungen gehen gebündelt an `POST /ops` (alles oder nichts in einer Transaktion).
+- **Texte** (`texts.tsx`, `editor.tsx`): Editor je Block (contentEditable), Text als HTML, serverseitig
+  über `cleanHtml()` (`html.ts`) auf eine kurze Liste von Tags ohne Attribute reduziert.
+- Texte haben einen eigenen Stand (`text_updated_at`). Wenn VOGELE Seiten verschiebt oder Blöcke umbenennt,
+  während ein Kunde schreibt, kann der Kunde trotzdem speichern.
+- Gelöschte Seiten und Blöcke liegen 30 Tage im Papierkorb (`deleted_at`, `deleted_batch`).
+- Die Oberfläche fragt alle 15 Sekunden `GET /rev` ab und lädt nur bei Änderungen nach, nicht während jemand tippt.

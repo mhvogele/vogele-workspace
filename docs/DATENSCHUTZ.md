@@ -29,7 +29,7 @@ Schrift (Commissioner) wird vom eigenen Server geladen.
 
 - Ausgeschaltet, bis der Admin es global **und** im jeweiligen Projekt einschaltet.
 - Nur VOGELE-Konten können Claude nutzen; Kunden nie.
-- An Claude gehen: die Anweisung, der zu überarbeitende Text, beim Assistenten Projektname, Kunde, Projektbeschreibung und ein kurzer Auszug der Inhalte (Titel von Notizen, Fragebögen, Freigaben, Präsentationen; Notiztexte gekürzt). Keine Dateien, keine Fragebogen-Antworten, keine Kundenzugangsdaten.
+- An Claude gehen: die Anweisung, der zu überarbeitende Text, beim Assistenten Projektname, Kunde, Projektbeschreibung und ein kurzer Auszug der Inhalte (Titel von Notizen, Fragebögen, Freigaben, Präsentationen; Notiztexte und Website-Texte gekürzt). Keine Dateien, keine Fragebogen-Antworten, keine Kundenzugangsdaten.
 - Anthropic löscht API-Ein- und -Ausgaben nach eigener Angabe standardmäßig innerhalb von 30 Tagen; Ausnahmen u. a. bei Verstößen gegen die Nutzungsrichtlinien. Daten aus der kommerziellen API werden laut Anthropic nicht zum Training verwendet (aktuellen Stand im Anthropic Privacy Center prüfen).
 - Empfehlung: Im Team festhalten, dass keine besonders sensiblen personenbezogenen Daten in Claude-Anweisungen gehören.
 
