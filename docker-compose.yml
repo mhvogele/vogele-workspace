@@ -1,0 +1,13 @@
+# Lokal oder auf einem eigenen Server: docker compose up -d
+# Auf Mittwald wird stattdessen das fertige Image aus der GitHub Container Registry verwendet (docs/BETRIEB-MITTWALD.md).
+services:
+  workspace:
+    image: ghcr.io/mhvogele/vogele-workspace:latest
+    build: .
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    env_file: .env
+    volumes:
+      - workspace-data:/data
+volumes:
+  workspace-data:

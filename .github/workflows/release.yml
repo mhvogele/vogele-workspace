@@ -1,0 +1,50 @@
+# Bei einem Versions-Tag (v1.2.3): Image bauen, in die GitHub Container Registry legen
+# und – falls eingerichtet – auf Mittwald neu starten. Ablauf: docs/VERSIONIERUNG-UND-UPDATES.md
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  packages: write
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run typecheck && npm test
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with: { context: ., push: true, tags: '${{ steps.meta.outputs.tags }}', labels: '${{ steps.meta.outputs.labels }}' }
+      - name: GitHub-Release mit Änderungen
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: |
+          awk "/^## \[${GITHUB_REF_NAME#v}\]/{f=1;next} /^## \[/{f=0} f" CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+  deploy:
+    # Läuft nur, wenn in den Repository-Secrets MITTWALD_API_TOKEN und MITTWALD_CONTAINER_ID hinterlegt sind.
+    needs: image
+    runs-on: ubuntu-latest
+    env:
+      MITTWALD_API_TOKEN: ${{ secrets.MITTWALD_API_TOKEN }}
+      CONTAINER: ${{ secrets.MITTWALD_CONTAINER_ID }}
+      PROJECT: ${{ secrets.MITTWALD_PROJECT_ID }}
+    steps:
+      - name: Mittwald-Container mit neuem Image neu starten
+        if: env.MITTWALD_API_TOKEN != '' && env.CONTAINER != ''
+        run: |
+          npm install -g @mittwald/cli
+          mw container update "$CONTAINER" --token "$MITTWALD_API_TOKEN" --project-id "$PROJECT" \
+            --image "ghcr.io/${{ github.repository }}:${GITHUB_REF_NAME#v}" --recreate

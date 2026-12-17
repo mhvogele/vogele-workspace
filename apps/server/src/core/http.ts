@@ -1,0 +1,111 @@
+/**
+ * HTTP-Hilfen: Fehlerbehandlung, Prüfung der Eingaben, Anmeldung je Anfrage, Antworten.
+ */
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { HttpError, type FileResponse, type RawResponse } from '@vw/sdk/server';
+import type { Principal } from '@vw/sdk/shared';
+import type { Core } from './core';
+import { SESSION_COOKIE, SESSION_DAYS } from './auth';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    principal: Principal | null;
+  }
+}
+
+/** Zod-Prüfung mit deutscher Fehlermeldung. */
+export function parse<S extends z.ZodTypeAny>(schema: S, data: unknown): z.infer<S> {
+  const r = schema.safeParse(data);
+  if (!r.success) {
+    const first = r.error.issues[0];
+    const where = first?.path?.length ? ` (${first.path.join('.')})` : '';
+    throw new HttpError(400, `Ungültige Eingabe${where}: ${first?.message ?? ''}`.trim(), 'invalid');
+  }
+  return r.data;
+}
+
+export function requireUser(req: FastifyRequest): Extract<Principal, { kind: 'user' }> {
+  const p = req.principal;
+  if (!p) throw new HttpError(401, 'Bitte anmelden.', 'unauthenticated');
+  if (p.kind !== 'user') throw new HttpError(403, 'Nur für VOGELE-Konten.', 'forbidden');
+  return p;
+}
+
+export function requireAdmin(req: FastifyRequest) {
+  const u = requireUser(req);
+  if (u.role !== 'admin') throw new HttpError(403, 'Nur für Admins.', 'forbidden');
+  return u;
+}
+
+export function setSessionCookie(core: Core, reply: FastifyReply, token: string) {
+  reply.setCookie(SESSION_COOKIE, token, {
+    path: '/', httpOnly: true, sameSite: 'lax', secure: core.config.secureCookies, maxAge: SESSION_DAYS * 86400
+  });
+}
+export function clearSessionCookie(core: Core, reply: FastifyReply) {
+  reply.clearCookie(SESSION_COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: core.config.secureCookies });
+}
+
+export const clientIp = (req: FastifyRequest) => req.ip;
+export const userAgent = (req: FastifyRequest) => String(req.headers['user-agent'] ?? '');
+
+/** Sendet eine Modul-Antwort: JSON, Rohdaten oder eine gespeicherte Datei. */
+export async function sendResult(core: Core, reply: FastifyReply, result: unknown) {
+  if (result && typeof result === 'object' && (result as RawResponse).kind === 'raw') {
+    const r = result as RawResponse;
+    reply.status(r.status ?? 200).type(r.contentType);
+    for (const [k, v] of Object.entries(r.headers ?? {})) reply.header(k, v);
+    return reply.send(r.body);
+  }
+  if (result && typeof result === 'object' && (result as FileResponse).kind === 'file') {
+    const f = result as FileResponse;
+    return sendStoredFile(core, reply, f.fileId, f.inline ?? true);
+  }
+  return reply.send(result ?? { ok: true });
+}
+
+export function sendStoredFile(core: Core, reply: FastifyReply, fileId: string, inline: boolean) {
+  const row = core.files.row(fileId);
+  if (!row) throw new HttpError(404, 'Datei nicht gefunden.');
+  const disp = `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.name)}`;
+  // SVG und HTML nie inline ausliefern (könnten Skripte enthalten)
+  const risky = /svg|html|xml|javascript/i.test(row.mime);
+  reply.header('Content-Disposition', risky ? disp.replace('inline', 'attachment') : disp);
+  reply.header('X-Content-Type-Options', 'nosniff');
+  reply.header('Cache-Control', 'private, max-age=3600');
+  reply.type(row.mime);
+  return reply.send(core.files.read(fileId));
+}
+
+/** Gemeinsame Hooks: Anmeldung auflösen, Schutz gegen Cross-Site-Anfragen, Fehlerformat, Sicherheits-Header. */
+export function installHttpBasics(app: FastifyInstance, core: Core) {
+  app.decorateRequest('principal', null);
+
+  app.addHook('onRequest', async (req) => {
+    req.principal = core.auth.principal(req.cookies?.[SESSION_COOKIE]);
+    // Schreibende API-Aufrufe müssen den Header X-VW tragen. Fremde Seiten können ihn
+    // ohne CORS-Freigabe nicht setzen – das verhindert Cross-Site-Request-Forgery.
+    if (req.url.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['x-vw'] !== '1') {
+      throw new HttpError(403, 'Anfrage abgelehnt (fehlender Schutz-Header).', 'csrf');
+    }
+  });
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Frame-Options', 'SAMEORIGIN');
+    reply.header('Referrer-Policy', 'same-origin');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (core.config.secureCookies) reply.header('Strict-Transport-Security', 'max-age=31536000');
+    return payload;
+  });
+
+  app.setErrorHandler((err: any, req, reply) => {
+    if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message, code: err.code });
+    if (err?.validation) return reply.status(400).send({ error: 'Ungültige Eingabe.', code: 'invalid' });
+    if (err?.code === 'FST_REQ_FILE_TOO_LARGE') return reply.status(413).send({ error: `Datei zu groß (höchstens ${core.config.maxUploadMb} MB).`, code: 'too_large' });
+    if (err?.statusCode && err.statusCode < 500) return reply.status(err.statusCode).send({ error: err.message, code: err.code });
+    core.log('Fehler', { url: req.url, error: String(err?.stack ?? err) });
+    return reply.status(500).send({ error: 'Interner Fehler. Bitte später noch einmal versuchen.', code: 'internal' });
+  });
+}

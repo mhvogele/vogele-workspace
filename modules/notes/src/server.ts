@@ -1,0 +1,126 @@
+/**
+ * Modul „Notizen“: Notizen je Projekt (Markdown), anheftbar, mit Claude-Textentwurf.
+ *
+ * Kunden können Notizen sehen (view), kommentieren gibt es hier nicht; mit `edit`
+ * dürfen sie eigene Notizen schreiben. Interne Notizen (internal = 1) sieht nur VOGELE.
+ */
+import { z } from 'zod';
+import { defineServerModule, notFound, forbidden } from '@vw/sdk/server';
+import { newId, type Principal } from '@vw/sdk/shared';
+
+interface NoteRow {
+  id: string; project_id: string; title: string; body: string; pinned: number; internal: number;
+  created_by: string; created_by_name: string; created_at: string; updated_by_name: string; updated_at: string;
+}
+
+const toNote = (r: NoteRow) => ({
+  id: r.id, title: r.title, body: r.body, pinned: !!r.pinned, internal: !!r.internal,
+  createdBy: r.created_by, createdByName: r.created_by_name, createdAt: r.created_at, updatedByName: r.updated_by_name, updatedAt: r.updated_at
+});
+
+const noteInput = z.object({
+  title: z.string().trim().max(200).default(''),
+  body: z.string().max(200_000).default(''),
+  pinned: z.boolean().default(false),
+  internal: z.boolean().default(false)
+});
+/** Ändern: alle Felder optional und ohne Standardwerte (sonst würden fehlende Felder überschrieben) */
+const noteUpdate = z.object({
+  title: z.string().trim().max(200).optional(),
+  body: z.string().max(200_000).optional(),
+  pinned: z.boolean().optional(),
+  internal: z.boolean().optional()
+});
+
+const isStaff = (p: Principal) => p.kind === 'user';
+const who = (p: Principal) => p.name || p.email;
+
+export default defineServerModule({
+  id: 'notes',
+  name: 'Notizen',
+  version: '1.0.0',
+  description: 'Notizen und Texte je Projekt, mit Markdown und Claude-Entwurf.',
+  icon: 'note',
+  guestLevels: ['view', 'edit'],
+  migrations: [{
+    id: '001-start',
+    sql: `CREATE TABLE m_notes_notes (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+      pinned INTEGER NOT NULL DEFAULT 0, internal INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL,
+      updated_by_name TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX m_notes_notes_project ON m_notes_notes(project_id, pinned, updated_at)`
+  }],
+
+  routes(r, ctx) {
+    const load = (projectId: string, id: string, p: Principal) => {
+      const n = ctx.db.get<NoteRow>(`SELECT * FROM m_notes_notes WHERE id = ? AND project_id = ?`, id, projectId);
+      if (!n || (n.internal && !isStaff(p))) throw notFound('Notiz nicht gefunden.');
+      return n;
+    };
+    /** Kunden dürfen nur eigene Notizen ändern */
+    const mayEdit = (n: NoteRow, p: Principal) => isStaff(p) || n.created_by === p.id;
+
+    r.get('/notes', { level: 'view' }, (req) => {
+      const rows = ctx.db.all<NoteRow>(`SELECT * FROM m_notes_notes WHERE project_id = ? ${isStaff(req.principal) ? '' : 'AND internal = 0'}
+        ORDER BY pinned DESC, updated_at DESC`, req.projectId);
+      return rows.map(toNote);
+    });
+
+    r.get('/notes/:id', { level: 'view' }, (req) => toNote(load(req.projectId, req.params.id, req.principal)));
+
+    r.post('/notes', { level: 'edit', body: noteInput }, (req) => {
+      const now = new Date().toISOString();
+      const id = newId();
+      const b = req.body;
+      ctx.db.run(`INSERT INTO m_notes_notes (id, project_id, title, body, pinned, internal, created_by, created_by_name, created_at, updated_by_name, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.projectId, b.title || 'Ohne Titel', b.body, +b.pinned,
+        isStaff(req.principal) ? +b.internal : 0, req.principal.id, who(req.principal), now, who(req.principal), now);
+      ctx.audit.log(req, 'note.created', { id, title: b.title });
+      return toNote(load(req.projectId, id, req.principal));
+    });
+
+    r.put('/notes/:id', { level: 'edit', body: noteUpdate }, (req) => {
+      const n = load(req.projectId, req.params.id, req.principal);
+      if (!mayEdit(n, req.principal)) throw forbidden('Diese Notiz kann nur VOGELE ändern.');
+      const b = req.body;
+      ctx.db.run(`UPDATE m_notes_notes SET title = COALESCE(?, title), body = COALESCE(?, body), pinned = COALESCE(?, pinned),
+        internal = COALESCE(?, internal), updated_by_name = ?, updated_at = ? WHERE id = ?`,
+        b.title ?? null, b.body ?? null, b.pinned === undefined ? null : +b.pinned,
+        b.internal === undefined || !isStaff(req.principal) ? null : +b.internal, who(req.principal), new Date().toISOString(), n.id);
+      ctx.audit.log(req, 'note.updated', { id: n.id });
+      return toNote(load(req.projectId, n.id, req.principal));
+    });
+
+    r.delete('/notes/:id', { level: 'edit' }, (req) => {
+      const n = load(req.projectId, req.params.id, req.principal);
+      if (!mayEdit(n, req.principal)) throw forbidden('Diese Notiz kann nur VOGELE löschen.');
+      ctx.db.run('DELETE FROM m_notes_notes WHERE id = ?', n.id);
+      ctx.audit.log(req, 'note.deleted', { id: n.id, title: n.title });
+      return { ok: true };
+    });
+
+    /** Claude schreibt einen Text nach Anweisung (nur VOGELE, nur wenn Claude an ist) */
+    r.post('/draft', { level: 'manage', body: z.object({ instruction: z.string().trim().min(3).max(4000), current: z.string().max(50_000).default('') }) }, async (req) => {
+      const text = await ctx.ai.text({
+        projectId: req.projectId,
+        system: 'Du schreibst Texte für die Designagentur VOGELE und ihre Kunden. Antworte nur mit dem fertigen Text in Markdown, ohne Vorrede.',
+        prompt: req.body.current
+          ? `Bisheriger Text:\n\n${req.body.current}\n\nAufgabe: ${req.body.instruction}`
+          : req.body.instruction
+      });
+      ctx.audit.log(req, 'note.draft');
+      return { text };
+    });
+  },
+
+  onProjectDelete(projectId, ctx) {
+    ctx.db.run('DELETE FROM m_notes_notes WHERE project_id = ?', projectId);
+  },
+
+  assistantContext(projectId, ctx) {
+    const rows = ctx.db.all<NoteRow>('SELECT title, body FROM m_notes_notes WHERE project_id = ? ORDER BY pinned DESC, updated_at DESC LIMIT 5', projectId);
+    if (!rows.length) return '';
+    return 'Notizen:\n' + rows.map((r) => `- ${r.title}: ${r.body.replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
+  }
+});

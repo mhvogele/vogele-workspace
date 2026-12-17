@@ -1,0 +1,48 @@
+# VOGELE Workspace
+
+Eine Arbeitsumgebung für Kundenprojekte der Designagentur VOGELE – auf einer Domain, für alle Kunden.
+
+- **VOGELE-Mitarbeiter** melden sich an, legen Projekte an (z. B. „GTG Landingpage“) und schalten je Projekt Module ein.
+- **Kunden** brauchen kein Konto: Sie bekommen einen persönlichen Link (optional mit Passwort und Ablaufdatum) und sehen nur, was für sie freigegeben ist.
+- **Claude** ist eingebaut (Texte, Entwürfe, Assistent) und lässt sich global und je Projekt ein- und ausschalten.
+- Alles wird über die Oberfläche bedient. Nur der Admin richtet einmal den Server ein.
+
+## Module
+
+| Modul | Was es kann | Kunden |
+|---|---|---|
+| **Notizen** | Markdown-Notizen je Projekt, anheften, intern markieren, Claude schreibt/überarbeitet | ansehen oder eigene Notizen schreiben |
+| **Fragebögen** | Baukasten mit 9 Fragetypen, öffentlicher Link (Passwort, Ablauf), Auswertung, CSV, Löschfristen, Claude-Entwurf | offene Fragebögen ansehen oder beantworten |
+| **Freigaben** | Entwürfe (PDF/PNG/JPG/WebP) mit Versionen, Markierungen direkt im Bild, Freigabe oder Änderungswunsch, unveränderliches Protokoll | ansehen oder markieren und entscheiden |
+| **V-SPACE** | Präsentationen im V-SPACE-Framework (eingefroren), Stationen-Editor, Bilder, Vorschau, Claude-Entwurf, Kundenlink, ZIP-Export für den Kundenraum | freigeschaltete Präsentationen ansehen |
+
+Neue Module (z. B. Wiki, Aufgaben-Board, Zeiterfassung) kommen als eigener Ordner unter `modules/` dazu – siehe [docs/MODULE-ENTWICKELN.md](docs/MODULE-ENTWICKELN.md).
+
+## Schnellstart (Entwicklung)
+
+```bash
+npm install
+npm run dev          # Server auf :3000, Oberfläche auf :5173 (leitet /api weiter)
+```
+
+Beim ersten Start ohne Datenbank wird mit `ADMIN_EMAIL=… npm run dev` ein Admin angelegt; der Einrichtungslink steht im Log.
+
+```bash
+npm run check        # Typen + alle Tests
+npm run build        # Oberfläche und Server bauen
+npm run test:e2e     # Browser-Durchstich (nach dem Build; braucht Playwright)
+```
+
+## Dokumentation
+
+- [Architektur](docs/ARCHITEKTUR.md) – Aufbau, Kern, Modulvertrag, Sicherheit
+- [Module entwickeln](docs/MODULE-ENTWICKELN.md) – Schritt für Schritt ein neues Modul
+- [Versionierung und Updates](docs/VERSIONIERUNG-UND-UPDATES.md) – wie eine neue Version live geht
+- [Betrieb auf Mittwald](docs/BETRIEB-MITTWALD.md) – einmalige Einrichtung, Sicherung
+- [Datenschutz](docs/DATENSCHUTZ.md) – was gespeichert wird, Claude, To-dos
+- [API](docs/API.md) – alle Endpunkte
+- [CHANGELOG](CHANGELOG.md)
+
+## Technik
+
+Node 22 · TypeScript · Fastify · SQLite (eingebaut in Node) · React 19 · Vite · Vitest · Playwright · Docker

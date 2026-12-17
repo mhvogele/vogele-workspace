@@ -1,0 +1,8 @@
+{
+  "name": "V-SPACE Framework",
+  "version": "v02",
+  "source": "github.com/mhvogele/v-space-framework (praesentation/)",
+  "commit": "f0641d0",
+  "indexSha256": "99949091a9df779a52baac2f0ece243a7aa4b27728a2dbe52f29f2fc30865ec2",
+  "note": "Eingefrorene Kopie. Nicht von Hand ändern. Aktualisieren nur mit: npm run vspace:update -- <Pfad zum v-space-framework>"
+}

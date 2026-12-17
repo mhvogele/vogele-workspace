@@ -1,0 +1,7 @@
+{
+  "name": "@vw/module-approvals",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./server": "./src/server.ts", "./web": "./src/web.tsx" }
+}

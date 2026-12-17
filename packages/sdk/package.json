@@ -1,0 +1,8 @@
+{
+  "name": "@vw/sdk",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vertrag zwischen Kern und Modulen (Server und Oberfläche)",
+  "exports": { "./server": "./src/server.ts", "./web": "./src/web.ts", "./shared": "./src/shared.ts" }
+}

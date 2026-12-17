@@ -1,0 +1,54 @@
+/**
+ * Baut die Fastify-Anwendung. Wird vom Start (index.ts) und von den Tests benutzt.
+ */
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import type { ServerModule } from '@vw/sdk/server';
+import type { Config } from './config';
+import { Core } from './core/core';
+import type { ClientFactory } from './core/ai';
+import { installHttpBasics } from './core/http';
+import { authRoutes } from './core/routes/auth';
+import { bootstrapAdmin, userRoutes } from './core/routes/users';
+import { projectRoutes } from './core/routes/projects';
+import { mountModules } from './core/runtime';
+
+export interface BuildOptions {
+  aiFactory?: ClientFactory;
+  dbFile?: string;
+}
+
+export async function buildApp(config: Config, modules: ServerModule[], opts: BuildOptions = {}): Promise<{ app: FastifyInstance; core: Core }> {
+  const core = new Core(config, modules, opts);
+  const app = Fastify({ logger: false, trustProxy: true, bodyLimit: 2 * 1024 * 1024 });
+
+  await app.register(cookie);
+  await app.register(multipart, { limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 20 } });
+  installHttpBasics(app, core);
+
+  app.get('/api/health', async () => ({ ok: true, version: config.version }));
+  authRoutes(app, core);
+  userRoutes(app, core);
+  projectRoutes(app, core);
+  mountModules(app, core);
+
+  app.all('/api/*', async (_req, reply) => reply.status(404).send({ error: 'Unbekannte Adresse.', code: 'not_found' }));
+
+  // Oberfläche (gebaute React-App) ausliefern; alle anderen Pfade gehen an index.html
+  if (config.webDir && existsSync(path.join(config.webDir, 'index.html'))) {
+    await app.register(fastifyStatic, { root: config.webDir, wildcard: false, index: false, maxAge: '1h' });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method !== 'GET') return reply.status(404).send({ error: 'Nicht gefunden.' });
+      reply.header('Cache-Control', 'no-cache');
+      return reply.sendFile('index.html');
+    });
+  }
+
+  bootstrapAdmin(core);
+  app.addHook('onClose', async () => core.close());
+  return { app, core };
+}

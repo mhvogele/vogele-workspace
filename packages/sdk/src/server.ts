@@ -1,0 +1,215 @@
+/**
+ * Server-Vertrag für Module.
+ *
+ * Ein Modul ist ein eigenständiges Paket unter `modules/<id>/`. Es spricht mit dem
+ * Kern ausschließlich über die Schnittstellen in dieser Datei:
+ *
+ *  - eigene Tabellen (Präfix `m_<id>_`), über `ctx.db` – fremde Tabellen sind gesperrt
+ *  - eigene HTTP-Routen unter `/api/p/:projectId/m/<id>/…` (geschützt) und
+ *    `/api/public/m/<id>/…` (öffentlich, z. B. Fragebogen-Links)
+ *  - Dateien über `ctx.files`, Protokoll über `ctx.audit`, Ereignisse über `ctx.events`
+ *  - Claude über `ctx.ai` (nur wenn im Workspace und im Projekt eingeschaltet)
+ *
+ * So bleibt jedes Modul austauschbar und könnte später als eigener Dienst laufen:
+ * Die Routen bleiben gleich, nur `ctx` würde dann über das Netz statt im Prozess bedient.
+ */
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { z } from 'zod';
+import type { FileInfo, Level, Principal } from './shared';
+
+export type { Level, Principal, FileInfo } from './shared';
+
+/** Fehler mit HTTP-Status. Die Meldung wird dem Nutzer angezeigt, also verständlich auf Deutsch. */
+export class HttpError extends Error {
+  constructor(public status: number, message: string, public code?: string) {
+    super(message);
+  }
+}
+
+export const badRequest = (msg: string) => new HttpError(400, msg, 'bad_request');
+export const notFound = (msg = 'Nicht gefunden.') => new HttpError(404, msg, 'not_found');
+export const forbidden = (msg = 'Dafür fehlt die Berechtigung.') => new HttpError(403, msg, 'forbidden');
+export const conflict = (msg: string) => new HttpError(409, msg, 'conflict');
+
+/** Antwort, die nicht als JSON verschickt wird (HTML, ZIP, CSV …). */
+export interface RawResponse {
+  kind: 'raw';
+  status?: number;
+  contentType: string;
+  body: string | Buffer | Uint8Array;
+  headers?: Record<string, string>;
+}
+export const raw = (body: RawResponse['body'], contentType: string, headers?: Record<string, string>, status?: number): RawResponse =>
+  ({ kind: 'raw', body, contentType, headers, status });
+
+/** Antwort mit einer gespeicherten Datei des Moduls. */
+export interface FileResponse {
+  kind: 'file';
+  fileId: string;
+  /** true = im Browser anzeigen, false = herunterladen */
+  inline?: boolean;
+}
+export const sendFile = (fileId: string, inline = true): FileResponse => ({ kind: 'file', fileId, inline });
+
+export interface RequestBase<B = any> {
+  params: Record<string, string>;
+  query: Record<string, string | undefined>;
+  body: B;
+  ip: string;
+  userAgent: string;
+}
+
+/** Anfrage auf eine geschützte Modul-Route. */
+export interface ModuleRequest<B = any> extends RequestBase<B> {
+  projectId: string;
+  principal: Principal;
+  /** Tatsächliche Stufe des Anfragenden in diesem Modul dieses Projekts */
+  level: Level;
+}
+
+export interface UploadedFile {
+  field: string;
+  name: string;
+  mime: string;
+  data: Buffer;
+}
+
+export type Handler<B = any> = (req: ModuleRequest<B>) => unknown | Promise<unknown>;
+export type UploadHandler = (req: ModuleRequest<Record<string, string>>, files: UploadedFile[]) => unknown | Promise<unknown>;
+export type PublicHandler<B = any> = (req: RequestBase<B>) => unknown | Promise<unknown>;
+
+export interface RouteOptions<S extends z.ZodTypeAny | undefined = undefined> {
+  /** Mindeststufe. `manage` heißt: nur VOGELE-Konten mit Projektzugriff. */
+  level: Level;
+  /** Optionales Zod-Schema für den Body; ungültige Daten werden mit 400 abgelehnt. */
+  body?: S;
+}
+
+export interface ModuleRouter {
+  get(path: string, opts: RouteOptions, h: Handler): void;
+  delete(path: string, opts: RouteOptions, h: Handler): void;
+  post<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: RouteOptions<S>, h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
+  put<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: RouteOptions<S>, h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
+  patch<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: RouteOptions<S>, h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
+  /** Datei-Upload (multipart/form-data). Größenlimit kommt aus der Kern-Konfiguration. */
+  upload(path: string, opts: { level: Level; accept?: string[] }, h: UploadHandler): void;
+}
+
+export interface PublicRouter {
+  get(path: string, h: PublicHandler): void;
+  post<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: { body?: S }, h: PublicHandler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
+}
+
+/** Datenbankzugriff eines Moduls. Nur Tabellen mit dem eigenen Präfix sind erlaubt. */
+export interface ModuleDb {
+  /** Präfix der eigenen Tabellen, z. B. `m_notes_` */
+  readonly prefix: string;
+  run(sql: string, ...params: unknown[]): { changes: number };
+  get<T = any>(sql: string, ...params: unknown[]): T | undefined;
+  all<T = any>(sql: string, ...params: unknown[]): T[];
+  /** Führt `fn` in einer Transaktion aus. */
+  tx<T>(fn: () => T): T;
+}
+
+export interface FileService {
+  save(input: { projectId: string; name: string; mime: string; data: Buffer | Uint8Array; createdBy: string }): FileInfo;
+  info(fileId: string): FileInfo | null;
+  /** Projekt der Datei (null, wenn sie nicht zu diesem Modul gehört) */
+  projectOf(fileId: string): string | null;
+  read(fileId: string): Buffer;
+  remove(fileId: string): void;
+}
+
+export interface AuditService {
+  /** Schreibt einen Eintrag ins Projektprotokoll. */
+  log(req: { projectId: string; principal: Principal | null }, action: string, detail?: Record<string, unknown>): void;
+}
+
+export interface EventBus {
+  emit(event: string, payload: Record<string, unknown>): void;
+  on(event: string, handler: (payload: Record<string, unknown>) => void): void;
+}
+
+export interface AiService {
+  /** Ist Claude im Workspace und in diesem Projekt eingeschaltet und ein Schlüssel hinterlegt? */
+  isEnabled(projectId: string): boolean;
+  /** Freitext-Antwort. Wirft 409, wenn Claude aus ist. */
+  text(input: { projectId: string; system: string; prompt: string; maxTokens?: number }): Promise<string>;
+  /** Strukturierte Antwort nach Zod-Schema. Wirft 409, wenn Claude aus ist. */
+  json<S extends z.ZodTypeAny>(input: { projectId: string; system: string; prompt: string; schema: S; maxTokens?: number }): Promise<z.infer<S>>;
+}
+
+export interface ModuleSettings {
+  get<T = unknown>(key: string, fallback: T): T;
+  set(key: string, value: unknown): void;
+}
+
+export interface ModuleContext {
+  readonly moduleId: string;
+  readonly db: ModuleDb;
+  readonly files: FileService;
+  readonly audit: AuditService;
+  readonly events: EventBus;
+  readonly ai: AiService;
+  readonly settings: ModuleSettings;
+  /** Öffentliche Basis-URL des Workspace, z. B. https://workspace.vogele.io */
+  readonly publicUrl: string;
+  /** Datei-Pfad für feste, mitgelieferte Dateien des Moduls (nur lesen) */
+  readonly assetsDir: string;
+  log(msg: string, extra?: Record<string, unknown>): void;
+}
+
+export interface Migration {
+  /** Eindeutig und unveränderlich, z. B. '001-start'. Bereits gelaufene Migrationen nie ändern. */
+  id: string;
+  sql: string;
+}
+
+export interface ServerModule {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  /** Ein Wort für das Symbol in der Oberfläche */
+  icon: string;
+  /** Stufen, die Kundenzugänge bekommen können. Leer = Modul ist nur für VOGELE. */
+  guestLevels: Level[];
+  migrations: Migration[];
+  routes?(r: ModuleRouter, ctx: ModuleContext): void;
+  publicRoutes?(r: PublicRouter, ctx: ModuleContext): void;
+  /** Wird aufgerufen, bevor ein Projekt endgültig gelöscht wird. Dateien löscht der Kern. */
+  onProjectDelete?(projectId: string, ctx: ModuleContext): void;
+  /** Läuft einmal täglich (z. B. Löschfristen). */
+  maintenance?(ctx: ModuleContext): void | Promise<void>;
+  /** Kurze Zusammenfassung für den Claude-Assistenten (was liegt in diesem Projekt?) */
+  assistantContext?(projectId: string, ctx: ModuleContext): string;
+}
+
+/** Hilfsfunktion, damit Module typsicher definiert werden. */
+export const defineServerModule = (m: ServerModule): ServerModule => m;
+
+// ---- Kleine Sicherheits-Helfer für Module (nur Node) --------------------------------
+
+
+/** Zufälliges, URL-taugliches Token (Standard 24 Byte ≈ 32 Zeichen). */
+export const secureToken = (bytes = 24) => randomBytes(bytes).toString('base64url');
+
+/** SHA-256 als Hex, z. B. für Prüfsummen von Dateien. */
+export const sha256Hex = (data: string | Buffer | Uint8Array) => createHash('sha256').update(data).digest('hex');
+
+/** Passwort für einen Link hashen (scrypt, mit Salz). */
+export function hashSecret(secret: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(secret, salt, 32, { N: 16384 });
+  return `s1$${salt.toString('base64')}$${hash.toString('base64')}`;
+}
+
+/** Passwort gegen einen Hash aus `hashSecret` prüfen (zeitkonstant). */
+export function checkSecret(secret: string, stored: string | null | undefined): boolean {
+  if (!stored) return false;
+  const [v, salt, hash] = stored.split('$');
+  if (v !== 's1' || !salt || !hash) return false;
+  const want = Buffer.from(hash, 'base64');
+  const got = scryptSync(secret, Buffer.from(salt, 'base64'), want.length, { N: 16384 });
+  return timingSafeEqual(want, got);
+}

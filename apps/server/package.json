@@ -1,0 +1,11 @@
+{
+  "name": "@vw/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kern des VOGELE Workspace: Konten, Projekte, Zugänge, Dateien, Protokoll, Modul-Laufzeit",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "node build.mjs"
+  }
+}

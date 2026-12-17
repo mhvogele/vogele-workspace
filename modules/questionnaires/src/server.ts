@@ -1,0 +1,306 @@
+/**
+ * Modul „Fragebögen“: VOGELE erstellt Fragebögen und teilt sie per Link.
+ *
+ *  - Bearbeiten nur VOGELE (manage). Kundenzugänge mit `comment` dürfen offene
+ *    Fragebögen im Workspace beantworten, mit `view` nur sehen.
+ *  - Öffentlicher Link /o/questionnaires/f/<token>: ohne Konto, optional mit Passwort
+ *    und Ablaufdatum. Kein IP-Speicher, kein Tracking (Datensparsamkeit).
+ *  - Antworten werden nach `retentionDays` automatisch gelöscht (tägliche Wartung).
+ *  - Claude kann aus einem Briefing einen Entwurf mit Fragen erstellen.
+ */
+import { z } from 'zod';
+import { type ModuleContext, badRequest, checkSecret, conflict, defineServerModule, forbidden, hashSecret, HttpError, notFound, raw, secureToken } from '@vw/sdk/server';
+import { newId, type Principal } from '@vw/sdk/shared';
+import { answerText, formInput, QUESTION_TYPES, toCsv, validateAnswers, type Question } from './schema';
+
+interface FormRow {
+  id: string; project_id: string; title: string; intro: string; thanks: string; questions: string; consent_text: string;
+  ask_name: number; retention_days: number; status: 'draft' | 'open' | 'closed';
+  token: string | null; password_hash: string | null; expires_at: string | null;
+  created_by_name: string; created_at: string; updated_at: string;
+}
+interface ResponseRow {
+  id: string; form_id: string; project_id: string; answers: string; respondent: string; via: string; consent_at: string | null; created_at: string;
+}
+
+const who = (p: Principal) => p.name || p.email;
+const isStaff = (p: Principal) => p.kind === 'user';
+
+export default defineServerModule({
+  id: 'questionnaires',
+  name: 'Fragebögen',
+  version: '1.0.0',
+  description: 'Fragebögen erstellen, per Link teilen und Antworten auswerten.',
+  icon: 'form',
+  guestLevels: ['view', 'comment'],
+  migrations: [{
+    id: '001-start',
+    sql: `CREATE TABLE m_questionnaires_forms (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, intro TEXT NOT NULL, thanks TEXT NOT NULL,
+      questions TEXT NOT NULL, consent_text TEXT NOT NULL, ask_name INTEGER NOT NULL DEFAULT 1, retention_days INTEGER NOT NULL DEFAULT 365,
+      status TEXT NOT NULL DEFAULT 'draft', token TEXT UNIQUE, password_hash TEXT, expires_at TEXT,
+      created_by_name TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX m_questionnaires_forms_project ON m_questionnaires_forms(project_id, updated_at);
+    CREATE TABLE m_questionnaires_responses (
+      id TEXT PRIMARY KEY, form_id TEXT NOT NULL REFERENCES m_questionnaires_forms(id) ON DELETE CASCADE, project_id TEXT NOT NULL,
+      answers TEXT NOT NULL, respondent TEXT NOT NULL, via TEXT NOT NULL, consent_at TEXT, created_at TEXT NOT NULL);
+    CREATE INDEX m_questionnaires_responses_form ON m_questionnaires_responses(form_id, created_at)`
+  }],
+
+  routes(r, ctx) {
+    const store = makeStore(ctx);
+    const count = (formId: string) => ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_questionnaires_responses WHERE form_id = ?', formId)!.n;
+    const link = (f: FormRow) => f.token ? `${ctx.publicUrl}/o/questionnaires/f/${f.token}` : null;
+    const toForm = (f: FormRow, p: Principal) => ({
+      id: f.id, title: f.title, intro: f.intro, thanks: f.thanks, questions: JSON.parse(f.questions) as Question[],
+      consentText: f.consent_text, askName: !!f.ask_name, retentionDays: f.retention_days, status: f.status,
+      createdByName: f.created_by_name, createdAt: f.created_at, updatedAt: f.updated_at,
+      ...(isStaff(p) ? { link: link(f), hasPassword: !!f.password_hash, expiresAt: f.expires_at, responses: count(f.id) } : {})
+    });
+    const load = (projectId: string, id: string, p: Principal) => {
+      const f = ctx.db.get<FormRow>('SELECT * FROM m_questionnaires_forms WHERE id = ? AND project_id = ?', id, projectId);
+      // Kunden sehen nur offene Fragebögen
+      if (!f || (!isStaff(p) && f.status !== 'open')) throw notFound('Fragebogen nicht gefunden.');
+      return f;
+    };
+
+    r.get('/types', { level: 'view' }, () => QUESTION_TYPES);
+
+    r.get('/forms', { level: 'view' }, (req) => {
+      const rows = ctx.db.all<FormRow>(`SELECT * FROM m_questionnaires_forms WHERE project_id = ? ${isStaff(req.principal) ? '' : "AND status = 'open'"} ORDER BY updated_at DESC`, req.projectId);
+      return rows.map((f) => toForm(f, req.principal));
+    });
+
+    r.get('/forms/:id', { level: 'view' }, (req) => toForm(load(req.projectId, req.params.id, req.principal), req.principal));
+
+    r.post('/forms', { level: 'manage', body: formInput }, (req) => {
+      const id = newId(); const now = new Date().toISOString(); const b = req.body;
+      ctx.db.run(`INSERT INTO m_questionnaires_forms (id, project_id, title, intro, thanks, questions, consent_text, ask_name, retention_days, status, created_by_name, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`, id, req.projectId, b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)),
+        b.consentText, +b.askName, b.retentionDays, who(req.principal), now, now);
+      ctx.audit.log(req, 'questionnaire.created', { id, title: b.title });
+      return toForm(load(req.projectId, id, req.principal), req.principal);
+    });
+
+    r.put('/forms/:id', { level: 'manage', body: formInput }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      const b = req.body;
+      // Nach den ersten Antworten dürfen Fragen nicht mehr entfernt oder umgetypt werden, sonst passen alte Antworten nicht mehr.
+      if (count(f.id) > 0) {
+        const before = JSON.parse(f.questions) as Question[];
+        for (const q of before) {
+          const now = b.questions.find((x) => x.id === q.id);
+          if (!now || now.type !== q.type) throw conflict(`Es gibt schon Antworten. Die Frage „${q.label}“ kann nicht mehr entfernt oder in der Art geändert werden.`);
+        }
+      }
+      ctx.db.run(`UPDATE m_questionnaires_forms SET title = ?, intro = ?, thanks = ?, questions = ?, consent_text = ?, ask_name = ?, retention_days = ?, updated_at = ? WHERE id = ?`,
+        b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)), b.consentText, +b.askName, b.retentionDays, new Date().toISOString(), f.id);
+      ctx.audit.log(req, 'questionnaire.updated', { id: f.id });
+      return toForm(load(req.projectId, f.id, req.principal), req.principal);
+    });
+
+    r.delete('/forms/:id', { level: 'manage' }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      ctx.db.run('DELETE FROM m_questionnaires_forms WHERE id = ?', f.id);
+      ctx.audit.log(req, 'questionnaire.deleted', { id: f.id, title: f.title });
+      return { ok: true };
+    });
+
+    /** Veröffentlichen bzw. Link-Einstellungen ändern */
+    r.post('/forms/:id/share', {
+      level: 'manage',
+      body: z.object({
+        status: z.enum(['draft', 'open', 'closed']),
+        password: z.string().max(200).optional(),
+        removePassword: z.boolean().optional(),
+        expiresAt: z.string().datetime().nullable().optional(),
+        renewLink: z.boolean().optional()
+      })
+    }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      const b = req.body;
+      if (b.status === 'open' && !(JSON.parse(f.questions) as Question[]).some((q) => q.type !== 'heading')) throw badRequest('Der Fragebogen hat noch keine Fragen.');
+      let token = f.token;
+      if (b.status === 'open' && (!token || b.renewLink)) token = secureToken();
+      let hash = f.password_hash;
+      if (b.removePassword) hash = null;
+      if (b.password) {
+        if (b.password.length < 6) throw badRequest('Das Passwort braucht mindestens 6 Zeichen.');
+        hash = hashSecret(b.password);
+      }
+      const expires = b.expiresAt === undefined ? f.expires_at : b.expiresAt;
+      ctx.db.run('UPDATE m_questionnaires_forms SET status = ?, token = ?, password_hash = ?, expires_at = ?, updated_at = ? WHERE id = ?',
+        b.status, token, hash, expires, new Date().toISOString(), f.id);
+      ctx.audit.log(req, 'questionnaire.shared', { id: f.id, status: b.status, password: !!hash, expiresAt: expires, renewed: !!b.renewLink });
+      return toForm(load(req.projectId, f.id, req.principal), req.principal);
+    });
+
+    /** Im Workspace beantworten (Kundenzugang mit „comment“ oder VOGELE zum Testen) */
+    r.post('/forms/:id/answer', { level: 'comment', body: z.object({ answers: z.record(z.string(), z.unknown()), consent: z.boolean().default(false) }) }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      if (f.status !== 'open') throw conflict('Dieser Fragebogen ist nicht geöffnet.');
+      const id = store(f, req.body.answers, req.body.consent, who(req.principal), isStaff(req.principal) ? 'workspace (VOGELE)' : 'workspace');
+      ctx.audit.log(req, 'questionnaire.answered', { id: f.id });
+      return { ok: true, id, thanks: f.thanks };
+    });
+
+    r.get('/forms/:id/responses', { level: 'manage' }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      return ctx.db.all<ResponseRow>('SELECT * FROM m_questionnaires_responses WHERE form_id = ? ORDER BY created_at DESC', f.id)
+        .map((x) => ({ id: x.id, answers: JSON.parse(x.answers), respondent: x.respondent, via: x.via, consentAt: x.consent_at, createdAt: x.created_at }));
+    });
+
+    r.get('/forms/:id/summary', { level: 'manage' }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      const qs = JSON.parse(f.questions) as Question[];
+      const rows = ctx.db.all<ResponseRow>('SELECT answers FROM m_questionnaires_responses WHERE form_id = ?', f.id).map((x) => JSON.parse(x.answers));
+      return { total: rows.length, questions: qs.filter((q) => q.type !== 'heading').map((q) => summarize(q, rows.map((a) => a[q.id]))) };
+    });
+
+    r.get('/forms/:id/export.csv', { level: 'manage' }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      const qs = (JSON.parse(f.questions) as Question[]).filter((q) => q.type !== 'heading');
+      const rows = ctx.db.all<ResponseRow>('SELECT * FROM m_questionnaires_responses WHERE form_id = ? ORDER BY created_at', f.id);
+      const csv = toCsv([
+        ['Eingang', 'Name', 'Über', ...qs.map((q) => q.label)],
+        ...rows.map((x) => { const a = JSON.parse(x.answers); return [x.created_at, x.respondent, x.via, ...qs.map((q) => answerText(a[q.id]))]; })
+      ]);
+      ctx.audit.log(req, 'questionnaire.exported', { id: f.id, rows: rows.length });
+      return raw(csv, 'text/csv; charset=utf-8', { 'content-disposition': `attachment; filename="${fileSafe(f.title)}.csv"` });
+    });
+
+    r.delete('/responses/:rid', { level: 'manage' }, (req) => {
+      const x = ctx.db.get<ResponseRow>('SELECT * FROM m_questionnaires_responses WHERE id = ? AND project_id = ?', req.params.rid, req.projectId);
+      if (!x) throw notFound('Antwort nicht gefunden.');
+      ctx.db.run('DELETE FROM m_questionnaires_responses WHERE id = ?', x.id);
+      ctx.audit.log(req, 'questionnaire.response_deleted', { form: x.form_id });
+      return { ok: true };
+    });
+
+    /** Claude: Entwurf aus Briefing (wird nicht gespeichert, die Oberfläche übernimmt ihn) */
+    r.post('/draft', { level: 'manage', body: z.object({ briefing: z.string().trim().min(10).max(8000) }) }, async (req) => {
+      const draft = await ctx.ai.json({
+        projectId: req.projectId,
+        system: 'Du entwirfst Fragebögen für die Designagentur VOGELE (z. B. Briefings, Website-Anforderungen, Feedback). Deutsch, Sie-Form, klar und kurz. Nutze passende Fragetypen.',
+        prompt: `Erstelle einen Fragebogen zu diesem Briefing:\n\n${req.body.briefing}\n\nFragetypen: ${Object.entries(QUESTION_TYPES).map(([k, v]) => `${k} (${v})`).join(', ')}. Für single/multi mindestens zwei Optionen.`,
+        schema: z.object({
+          title: z.string(), intro: z.string(),
+          questions: z.array(z.object({
+            type: z.enum(Object.keys(QUESTION_TYPES) as [keyof typeof QUESTION_TYPES]),
+            label: z.string(), help: z.string(), required: z.boolean(), options: z.array(z.string())
+          }))
+        })
+      });
+      ctx.audit.log(req, 'questionnaire.draft');
+      return { ...draft, questions: draft.questions.map((q) => ({ ...q, id: newId().slice(0, 12) })) };
+    });
+
+  },
+
+  publicRoutes(r, ctx) {
+    const store = makeStore(ctx);
+    const byToken = (token: string) => {
+      const f = ctx.db.get<FormRow>('SELECT * FROM m_questionnaires_forms WHERE token = ?', token);
+      if (!f || f.status === 'draft') throw notFound('Dieser Fragebogen ist nicht (mehr) verfügbar.');
+      if (f.status === 'closed') throw new HttpError(410, 'Dieser Fragebogen ist geschlossen.');
+      if (f.expires_at && f.expires_at < new Date().toISOString()) throw new HttpError(410, 'Dieser Fragebogen ist abgelaufen.');
+      return f;
+    };
+    const publicForm = (f: FormRow) => ({
+      title: f.title, intro: f.intro, questions: JSON.parse(f.questions), consentText: f.consent_text, askName: !!f.ask_name
+    });
+
+    r.get('/f/:token', (req) => {
+      const f = byToken(req.params.token);
+      if (f.password_hash) return { needsPassword: true, title: f.title };
+      return publicForm(f);
+    });
+
+    /** Passwortgeschützte Fragebögen: Passwort prüfen und Fragen liefern */
+    r.post('/f/:token/open', { body: z.object({ password: z.string().max(200) }) }, (req) => {
+      const f = byToken(req.params.token);
+      if (f.password_hash && !checkSecret(req.body.password, f.password_hash)) throw forbidden('Das Passwort stimmt nicht.');
+      return publicForm(f);
+    });
+
+    r.post('/f/:token', {
+      body: z.object({
+        password: z.string().max(200).optional(),
+        name: z.string().trim().max(200).default(''),
+        answers: z.record(z.string(), z.unknown()),
+        consent: z.boolean().default(false),
+        /** Honigtopf gegen Bots: muss leer bleiben */
+        website: z.string().max(0).optional()
+      })
+    }, (req) => {
+      const f = byToken(req.params.token);
+      if (f.password_hash && !checkSecret(req.body.password ?? '', f.password_hash)) throw forbidden('Das Passwort stimmt nicht.');
+      const id = store(f, req.body.answers, req.body.consent, f.ask_name ? req.body.name || 'ohne Namen' : 'anonym', 'Link');
+      ctx.audit.log({ projectId: f.project_id, principal: null }, 'questionnaire.answered', { id: f.id, via: 'Link' });
+      return { ok: true, id, thanks: f.thanks };
+    });
+  },
+
+  onProjectDelete(projectId, ctx) {
+    ctx.db.run('DELETE FROM m_questionnaires_responses WHERE project_id = ?', projectId);
+    ctx.db.run('DELETE FROM m_questionnaires_forms WHERE project_id = ?', projectId);
+  },
+
+  /** Löschfristen: Antworten nach retention_days Tagen entfernen */
+  maintenance(ctx) {
+    const forms = ctx.db.all<{ id: string; project_id: string; retention_days: number }>('SELECT id, project_id, retention_days FROM m_questionnaires_forms WHERE retention_days > 0');
+    for (const f of forms) {
+      const before = new Date(Date.now() - f.retention_days * 86_400_000).toISOString();
+      const { changes } = ctx.db.run('DELETE FROM m_questionnaires_responses WHERE form_id = ? AND created_at < ?', f.id, before);
+      if (changes) ctx.audit.log({ projectId: f.project_id, principal: null }, 'questionnaire.retention', { id: f.id, deleted: changes });
+    }
+  },
+
+  assistantContext(projectId, ctx) {
+    const rows = ctx.db.all<{ title: string; status: string }>('SELECT title, status FROM m_questionnaires_forms WHERE project_id = ? ORDER BY updated_at DESC LIMIT 10', projectId);
+    return rows.length ? 'Fragebögen:\n' + rows.map((r) => `- ${r.title} (${r.status})`).join('\n') : '';
+  }
+});
+
+/** Antwort prüfen und speichern (für Workspace und öffentlichen Link) */
+function makeStore(ctx: ModuleContext) {
+  return function store(f: FormRow, answers: Record<string, unknown>, consent: boolean, respondent: string, via: string) {
+    if (f.consent_text && !consent) throw badRequest('Bitte stimmen Sie dem Datenschutzhinweis zu.');
+    const v = validateAnswers(JSON.parse(f.questions), answers);
+    if (!v.ok) throw badRequest(v.error);
+    const id = newId(); const now = new Date().toISOString();
+    ctx.db.run('INSERT INTO m_questionnaires_responses (id, form_id, project_id, answers, respondent, via, consent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      id, f.id, f.project_id, JSON.stringify(v.answers), respondent.slice(0, 200), via, f.consent_text ? now : null, now);
+    ctx.events.emit('questionnaires.answered', { projectId: f.project_id, formId: f.id, responseId: id });
+    return id;
+  };
+}
+
+function uniqueIds(qs: Question[]) {
+  const seen = new Set<string>();
+  for (const q of qs) {
+    if (seen.has(q.id)) throw badRequest('Zwei Fragen haben dieselbe Kennung.');
+    seen.add(q.id);
+  }
+  return qs;
+}
+
+function summarize(q: Question, values: unknown[]) {
+  const given = values.filter((v) => v !== null && v !== undefined && v !== '');
+  const base = { id: q.id, label: q.label, type: q.type, answered: given.length };
+  if (q.type === 'single' || q.type === 'multi') {
+    const counts: Record<string, number> = Object.fromEntries(q.options.map((o) => [o, 0]));
+    for (const v of given) for (const o of Array.isArray(v) ? v : [v]) if (typeof o === 'string' && o in counts) counts[o]++;
+    return { ...base, counts };
+  }
+  if (q.type === 'yesno') return { ...base, counts: { Ja: given.filter((v) => v === true).length, Nein: given.filter((v) => v === false).length } };
+  if (q.type === 'scale') {
+    const nums = given.map(Number);
+    const counts: Record<string, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    for (const n of nums) counts[n]++;
+    return { ...base, counts, average: nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : null };
+  }
+  return { ...base, samples: given.slice(-20).map((v) => answerText(v as any)) };
+}
+
+const fileSafe = (s: string) => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'fragebogen';
