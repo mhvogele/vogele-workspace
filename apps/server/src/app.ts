@@ -31,7 +31,7 @@ export interface BuildOptions {
   dbFile?: string;
 }
 
-export async function buildApp(config: Config, modules: ServerModule[], opts: BuildOptions = {}): Promise<{ app: FastifyInstance; core: Core }> {
+export async function buildApp(config: Config, modules: ServerModule[], opts: BuildOptions = {}): Promise<{ app: FastifyInstance; core: Core; bootstrapped: boolean }> {
   const core = new Core(config, modules, opts);
   const app = Fastify({ logger: false, trustProxy: (addr: string, hop: number) => hop < config.trustProxyHops && isPrivateAddress(addr), bodyLimit: 2 * 1024 * 1024 });
 
@@ -57,7 +57,7 @@ export async function buildApp(config: Config, modules: ServerModule[], opts: Bu
     });
   }
 
-  bootstrapAdmin(core);
+  const bootstrapped = !!bootstrapAdmin(core);
   app.addHook('onClose', async () => core.close());
-  return { app, core };
+  return { app, core, bootstrapped };
 }

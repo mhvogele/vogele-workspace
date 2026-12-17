@@ -4,11 +4,18 @@
 import { loadConfig } from './config';
 import { buildApp } from './app';
 import { serverModules } from './modules';
+import { remindSetup, seedDemo } from './demo';
+
+// `npm run demo`: Beispielprojekte anlegen. Ohne ADMIN_EMAIL heißt der Admin admin@demo.local (nur zum Ausprobieren).
+const demo = process.argv.includes('--demo');
+if (demo && !process.env.ADMIN_EMAIL) process.env.ADMIN_EMAIL = 'admin@demo.local';
 
 const config = loadConfig();
-const { app, core } = await buildApp(config, serverModules);
+const { app, core, bootstrapped } = await buildApp(config, serverModules);
 
 if (core.migrated.length) core.log('Datenbank aktualisiert', { migrations: core.migrated });
+if (demo) await seedDemo(app, core);
+else remindSetup(core, bootstrapped);
 await app.listen({ port: config.port, host: config.host });
 core.log(`VOGELE Workspace ${config.version} läuft`, { url: config.publicUrl, port: config.port });
 

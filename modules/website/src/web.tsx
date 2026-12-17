@@ -52,7 +52,7 @@ function WebsiteView({ api, level, principal, subpath, navigate, aiEnabled, toas
     return () => clearInterval(id);
   }, [rev, api, reload]);
 
-  const viewers = usePresence(presence, mode === 'texts' && sel.page ? `page:${sel.page}` : 'site', anyDirty);
+  const viewers = usePresence(presence, mode === 'texts' && sel.page ? `page:${sel.page}` : 'site:main', anyDirty);
 
   const ops = useCallback(async (list: Record<string, unknown>[], msg?: string) => {
     try {

@@ -19,6 +19,7 @@
     "build": "npm run build -w @vw/web && npm run build -w @vw/server",
     "prestart": "node scripts/check-node.mjs",
     "start": "node apps/server/dist/server.js",
+    "demo": "node scripts/check-node.mjs && node apps/server/dist/server.js --demo",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

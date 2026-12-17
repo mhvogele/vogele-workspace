@@ -34,6 +34,20 @@ npm start
 
 Den Link `http://localhost:3000/einrichten/…` aus dem Fenster öffnen und ein Passwort setzen. Daten liegen im Ordner `data` (löschen = leer neu starten).
 
+### Mit Beispielinhalten testen
+
+Statt `npm start` einfach `npm run demo` starten (nach `npm run build`). Beim ersten Start legt der Workspace zwei Beispielprojekte an:
+
+- **Beispiel Website-Relaunch** (erfundener Kunde): Sitemap mit Seiten, Blöcken, Farben, Hintergrund und Texten, Notizen (eine intern), ein offener Fragebogen mit Antwort, eine Freigabe mit Entwurf und Anmerkung, eine V-SPACE-Präsentation und ein Kundenlink.
+- **Bäckerei Sonnenschein** (erfunden): die V-SPACE-Vorlage aus dem Framework-Repo und eine leere Sitemap.
+
+Im Fenster stehen danach der Link zum Passwort-Setzen und der Kundenlink (am besten im privaten Fenster öffnen). Ohne `ADMIN_EMAIL` heißt der Admin `admin@demo.local`. Ganz neu beginnen: Ordner `data` löschen und `npm run demo` erneut starten.
+
+Häufige Stolperstellen unter Windows:
+- Fehler `crypto$2.getRandomValues is not a function`: Node ist zu alt, Node 22 LTS installieren und PowerShell neu öffnen.
+- `npm.ps1 kann nicht geladen werden`: einmal `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` ausführen oder `npm.cmd` statt `npm` tippen.
+- Die V-SPACE-Vorschau braucht Internet (three.js und Schriften kommen von CDNs).
+
 ## Schnellstart (Entwicklung)
 
 ```bash
