@@ -25,6 +25,10 @@ Erstes Image: einmal ein Release erstellen (`npm run release -- patch`, `git pus
   - `ADMIN_EMAIL=mh@vogele.io`
   - optional `ANTHROPIC_API_KEY` (alternativ später in der Verwaltung)
 
+### Proxy und Client-IP
+
+Auf Mittwald steht ein Proxy vor dem Container. `TRUST_PROXY_HOPS=1` (Standard) übernimmt die Client-IP aus dem letzten Eintrag von `X-Forwarded-For`, aber nur wenn die Verbindung aus einem privaten Netz kommt. Steht der Server ohne Proxy im Internet, `TRUST_PROXY_HOPS=0` setzen. Die IP wird für die Login-Bremse und das Freigabe-Protokoll gebraucht.
+
 ## 3. Domain
 
 Subdomain (z. B. `workspace.vogele.io`) im mStudio anlegen und auf den Container, Port 3000, zeigen lassen

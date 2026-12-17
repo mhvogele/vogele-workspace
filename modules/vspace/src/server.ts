@@ -163,6 +163,7 @@ export default defineServerModule({
       const out = [];
       for (const f of files) {
         if (f.data.length > 8 * 1024 * 1024) throw badRequest(`${f.name} ist größer als 8 MB. Bitte auf max. 1600 px Breite verkleinern.`);
+        if (!looksLikeImage(f.mime, f.data)) throw badRequest(`${f.name} ist kein gültiges Bild.`);
         const info = ctx.files.save({ projectId: req.projectId, name: f.name, mime: f.mime, data: f.data, createdBy: req.principal.id });
         const name = `${newId().slice(0, 10)}.${EXT[f.mime]}`;
         ctx.db.run('INSERT INTO m_vspace_images (id, deck_id, project_id, file_id, name, original_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -306,6 +307,14 @@ function renderDeck(ctx: ModuleContext, d: DeckRow) {
     // Das Framework lädt three.js und Schriften von CDNs; mehr ist nicht erlaubt.
     'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; frame-ancestors 'self'"
   });
+}
+
+/** Prüft die ersten Bytes: passt der Inhalt zum angegebenen Bildtyp? */
+export function looksLikeImage(mime: string, data: Buffer): boolean {
+  if (mime === 'image/png') return data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mime === 'image/jpeg') return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+  if (mime === 'image/webp') return data.subarray(0, 4).toString('latin1') === 'RIFF' && data.subarray(8, 12).toString('latin1') === 'WEBP';
+  return false;
 }
 
 function asset(ctx: ModuleContext, d: DeckRow, rel: string | undefined) {

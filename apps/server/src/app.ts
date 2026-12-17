@@ -17,6 +17,15 @@ import { bootstrapAdmin, userRoutes } from './core/routes/users';
 import { projectRoutes } from './core/routes/projects';
 import { mountModules } from './core/runtime';
 
+/**
+ * Nur Proxys im eigenen Netz (Loopback, private Bereiche) dürfen die Client-IP über
+ * X-Forwarded-For setzen. Steht der Server direkt im Internet, zählt die echte Verbindung.
+ */
+export function isPrivateAddress(addr: string): boolean {
+  const a = addr.replace(/^::ffff:/, '');
+  return a === '::1' || /^127\./.test(a) || /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a) || /^f[cd][0-9a-f]{2}:/i.test(a);
+}
+
 export interface BuildOptions {
   aiFactory?: ClientFactory;
   dbFile?: string;
@@ -24,7 +33,7 @@ export interface BuildOptions {
 
 export async function buildApp(config: Config, modules: ServerModule[], opts: BuildOptions = {}): Promise<{ app: FastifyInstance; core: Core }> {
   const core = new Core(config, modules, opts);
-  const app = Fastify({ logger: false, trustProxy: (_addr: string, hop: number) => hop < config.trustProxyHops, bodyLimit: 2 * 1024 * 1024 });
+  const app = Fastify({ logger: false, trustProxy: (addr: string, hop: number) => hop < config.trustProxyHops && isPrivateAddress(addr), bodyLimit: 2 * 1024 * 1024 });
 
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 20 } });

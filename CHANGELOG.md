@@ -4,6 +4,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach
 
 ## [Unveröffentlicht]
 
+### Neu
+- Schutz gegen stilles Überschreiben: Notizen, Fragebögen und V-SPACE melden 409 mit Name und Zeit, wenn inzwischen jemand anderes gespeichert hat.
+- Prüfsummen für Migrationen: eine nachträglich geänderte Migration stoppt den Start mit Meldung.
+- Rund 50 neue Tests aus dem Testfall-Katalog; Texte/Sitemap als ausstehend markiert.
+
+### Sicherheit
+- Markdown: Anführungszeichen in Links maskiert (XSS).
+- Bremse für öffentliche Formulare und für Login-Versuche je IP; X-Forwarded-For nur von Proxys im eigenen Netz (`TRUST_PROXY_HOPS`).
+- Passwortwechsel beendet alle anderen Sitzungen; unbekannte E-Mail und falsches Passwort dauern gleich lange.
+- Content-Security-Policy für Oberfläche und API; im HTTPS-Betrieb ist ein eigenes `APP_SECRET` Pflicht.
+- `/api/files` prüft Modulstatus und Sichtbarkeit; V-SPACE-Bilder werden am Inhalt geprüft.
+- Fehlermeldungen von Fastify auf Deutsch und ohne Interna.
+
 ## [0.1.0] – 2026-12-17
 
 ### Neu

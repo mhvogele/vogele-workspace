@@ -193,6 +193,14 @@ describe('V-SPACE Angriffe und Kopien', () => {
     expect((await anon.get(`${pub}audio/ambient3.mp3`)).status).toBe(200);
   });
 
+  it('Angriff: HTML mit Bild-Dateityp wird beim Hochladen abgelehnt', async () => {
+    const { a, p, d } = await setup();
+    const r = await a.upload(`${base(p.id)}/decks/${d.id}/images`, [{ name: 'evil.png', mime: 'image/png', data: Buffer.from('<html><script>alert(1)</script>') }]);
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/kein gültiges Bild/);
+    expect((await a.get(`${base(p.id)}/decks/${d.id}`)).json.images).toHaveLength(0);
+  });
+
   it('V-09: Kopie hat eigene Bilder, Löschen der Kopie lässt das Original unberührt', async () => {
     const { a, p, d } = await setup();
     await a.upload(`${base(p.id)}/decks/${d.id}/images`, [{ name: 'foto.jpg', mime: 'image/jpeg', data: JPG }]);

@@ -109,7 +109,10 @@ export function installHttpBasics(app: FastifyInstance, core: Core) {
     if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message, code: err.code });
     if (err?.validation) return reply.status(400).send({ error: 'Ungültige Eingabe.', code: 'invalid' });
     if (err?.code === 'FST_REQ_FILE_TOO_LARGE') return reply.status(413).send({ error: `Datei zu groß (höchstens ${core.config.maxUploadMb} MB).`, code: 'too_large' });
-    if (err?.statusCode && err.statusCode < 500) return reply.status(err.statusCode).send({ error: err.message, code: err.code });
+    if (err?.code === 'FST_FILES_LIMIT' || err?.code === 'FST_PARTS_LIMIT') return reply.status(413).send({ error: 'Zu viele Dateien auf einmal.', code: 'too_many' });
+    if (err?.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.status(413).send({ error: 'Die Anfrage ist zu groß.', code: 'too_large' });
+    // Übrige Fehler von Fastify (kaputtes JSON, falscher Content-Type …): deutsche Meldung, keine Interna
+    if (err?.statusCode && err.statusCode < 500) return reply.status(err.statusCode).send({ error: 'Ungültige Anfrage.', code: 'bad_request' });
     core.log('Fehler', { url: req.url, error: String(err?.stack ?? err) });
     return reply.status(500).send({ error: 'Interner Fehler. Bitte später noch einmal versuchen.', code: 'internal' });
   });

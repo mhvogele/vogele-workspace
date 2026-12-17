@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { defineServerModule } from '@vw/sdk/server';
 import { project, testApp, PW, cookieOf } from './helpers';
 import { loadConfig } from '../src/config';
+import { isPrivateAddress } from '../src/app';
 
 let t: Awaited<ReturnType<typeof testApp>>;
 afterEach(async () => t?.cleanup());
@@ -111,6 +112,24 @@ describe('Konten und Sitzungen', () => {
 });
 
 describe('Sicherheitsköpfe und Fehler', () => {
+  it('Angriff: X-Forwarded-For zählt nur von Proxys im eigenen Netz', () => {
+    for (const ok of ['127.0.0.1', '::1', '::ffff:10.1.2.3', '192.168.0.5', '172.20.1.1', 'fd00::1']) expect(isPrivateAddress(ok), ok).toBe(true);
+    for (const no of ['203.0.113.7', '8.8.8.8', '172.32.0.1', '2001:db8::1', '::ffff:1.2.3.4']) expect(isPrivateAddress(no), no).toBe(false);
+  });
+
+  it('Y-04: Fastify-Fehler (kaputtes JSON, zu viele Dateien) kommen deutsch und ohne Interna', async () => {
+    t = await testApp([probe]);
+    t.user('a@v.test');
+    const a = await t.login('a@v.test');
+    const bad = await t.app.inject({ method: 'POST', url: '/api/projects', headers: { 'x-vw': '1', cookie: a.cookie, 'content-type': 'application/json' }, payload: '{"name":' });
+    expect(bad.json()).toEqual({ error: 'Ungültige Anfrage.', code: 'bad_request' });
+    const p = await project(a, ['probe']);
+    const many = Array.from({ length: 25 }, (_, i) => ({ name: `x${i}.png`, mime: 'image/png', data: Buffer.from('x') }));
+    const r = await a.upload(`/api/p/${p.id}/m/probe/file`, many);
+    expect(r.status).toBe(413);
+    expect(r.json.error).toBe('Zu viele Dateien auf einmal.');
+  });
+
   it('Y-02: Rahmen, Referrer, CSP und HSTS bei HTTPS', async () => {
     t = await testApp([], { config: { secureCookies: true } });
     const r = await t.client().get('/api/health');
