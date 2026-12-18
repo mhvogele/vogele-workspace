@@ -11,16 +11,34 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
 const src = process.argv[2];
-if (!src) { console.error('Pfad zum v-space-framework fehlt: npm run vspace:update -- ../v-space-framework'); process.exit(1); }
+if (!src) {
+  console.error('Pfad zum v-space-framework fehlt: npm run vspace:update -- ../v-space-framework');
+  process.exit(1);
+}
 const from = path.resolve(src, 'praesentation');
 const to = path.resolve('modules/vspace/assets/framework');
-if (!existsSync(path.join(from, 'index.html'))) { console.error(`Keine Präsentation gefunden unter ${from}`); process.exit(1); }
+if (!existsSync(path.join(from, 'index.html'))) {
+  console.error(`Keine Präsentation gefunden unter ${from}`);
+  process.exit(1);
+}
 
 const html = readFileSync(path.join(from, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
-if (!html.includes('const CONFIG = {') || !html.includes('\n};\n</script>')) { console.error('CONFIG-Block nicht gefunden – Framework-Format geändert? Abbruch.'); process.exit(1); }
-if (!html.includes('const TEAM = {')) { console.error('TEAM-Block nicht gefunden. Abbruch.'); process.exit(1); }
+if (!html.includes('const CONFIG = {') || !html.includes('\n};\n</script>')) {
+  console.error('CONFIG-Block nicht gefunden – Framework-Format geändert? Abbruch.');
+  process.exit(1);
+}
+if (!html.includes('const TEAM = {')) {
+  console.error('TEAM-Block nicht gefunden. Abbruch.');
+  process.exit(1);
+}
 
-const git = (...a) => { try { return execFileSync('git', ['-C', path.resolve(src), ...a], { encoding: 'utf8' }).trim(); } catch { return ''; } };
+const git = (...a) => {
+  try {
+    return execFileSync('git', ['-C', path.resolve(src), ...a], { encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+};
 const version = git('describe', '--tags', '--abbrev=0') || 'unbekannt';
 const commit = git('rev-parse', '--short', 'HEAD') || 'unbekannt';
 

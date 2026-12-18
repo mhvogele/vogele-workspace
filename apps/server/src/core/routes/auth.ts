@@ -12,6 +12,7 @@ import { clearSessionCookie, clientIp, parse, requireUser, setSessionCookie, use
 import { publicUser } from './users';
 import { CLIENT_COOKIE, clearClientCookie, publicClient, setClientCookie, type ClientRow } from '../portal';
 
+/** Anmelden, Abmelden, Sitzung abfragen, Passwort ändern. */
 export function authRoutes(app: FastifyInstance, core: Core) {
   const limiter = new RateLimiter(8, 15 * 60_000);
   /** Zusätzlich je IP über alle Konten hinweg (gegen das Durchprobieren vieler E-Mails) */
@@ -23,16 +24,26 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     return {
       principal: p,
       /** Angemeldet im Kundenportal? (eigene Sitzung, unabhängig vom geöffneten Projekt) */
-      client: (() => { const c = core.clients.fromToken(req.cookies?.[CLIENT_COOKIE]); return c ? publicClient(c) : null; })(),
+      client: (() => {
+        const c = core.clients.fromToken(req.cookies?.[CLIENT_COOKIE]);
+        return c ? publicClient(c) : null;
+      })(),
       version: core.config.version,
       aiAvailable: core.ai.globalEnabled()
     };
   });
 
   app.post('/api/login', async (req, reply) => {
-    const body = parse(z.object({ email: z.string().trim().toLowerCase().max(254, 'E-Mail oder Passwort stimmt nicht.'), password: z.string().max(500, 'E-Mail oder Passwort stimmt nicht.') }), req.body);
+    const body = parse(
+      z.object({
+        email: z.string().trim().toLowerCase().max(254, 'E-Mail oder Passwort stimmt nicht.'),
+        password: z.string().max(500, 'E-Mail oder Passwort stimmt nicht.')
+      }),
+      req.body
+    );
     const key = `${clientIp(req)}|${body.email}`;
-    if (limiter.blocked(key) || ipLimiter.blocked(clientIp(req))) throw new HttpError(429, 'Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.', 'rate');
+    if (limiter.blocked(key) || ipLimiter.blocked(clientIp(req)))
+      throw new HttpError(429, 'Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.', 'rate');
     const u = get<UserRow>(core.db, 'SELECT * FROM users WHERE email = ?', body.email);
     // Passwort immer prüfen (bei unbekannten Konten gegen einen Vergleichs-Hash), damit die Antwortzeit nichts verrät
     // Kein VOGELE-Konto? Dann ist es vielleicht ein Kundenkonto (Kundenportal).
@@ -56,7 +67,12 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     limiter.reset(key);
     run(core.db, 'UPDATE users SET last_login_at = ? WHERE id = ?', new Date().toISOString(), u.id);
     setSessionCookie(core, reply, core.auth.createSession('user', u.id, clientIp(req), userAgent(req)));
-    core.audit.write({ projectId: null, principal: { kind: 'user', id: u.id, name: u.name, email: u.email, role: u.role }, action: 'login', ip: clientIp(req) });
+    core.audit.write({
+      projectId: null,
+      principal: { kind: 'user', id: u.id, name: u.name, email: u.email, role: u.role },
+      action: 'login',
+      ip: clientIp(req)
+    });
     return { ok: true };
   });
 
@@ -82,11 +98,20 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     const body = parse(z.object({ password: z.string(), name: z.string().trim().min(1).max(120).optional() }), req.body);
     const problem = passwordProblem(body.password);
     if (problem) throw new HttpError(400, problem);
-    run(core.db, 'UPDATE users SET password_hash = ?, name = COALESCE(?, name), setup_token_hash = NULL, setup_expires_at = NULL WHERE id = ?',
-      hashPassword(body.password), body.name ?? null, u.id);
+    run(
+      core.db,
+      'UPDATE users SET password_hash = ?, name = COALESCE(?, name), setup_token_hash = NULL, setup_expires_at = NULL WHERE id = ?',
+      hashPassword(body.password),
+      body.name ?? null,
+      u.id
+    );
     core.auth.destroyAllFor('user', u.id);
     setSessionCookie(core, reply, core.auth.createSession('user', u.id, clientIp(req), userAgent(req)));
-    core.audit.write({ projectId: null, principal: { kind: 'user', id: u.id, name: u.name, email: u.email, role: u.role }, action: 'password.set' });
+    core.audit.write({
+      projectId: null,
+      principal: { kind: 'user', id: u.id, name: u.name, email: u.email, role: u.role },
+      action: 'password.set'
+    });
     return { ok: true };
   });
 
@@ -115,7 +140,11 @@ export function authRoutes(app: FastifyInstance, core: Core) {
 
   app.get('/api/guest/:token', async (req) => {
     const g = guestByToken(core, (req.params as any).token);
-    const p = get<{ name: string; client: string; color: string }>(core.db, 'SELECT name, client, color FROM projects WHERE id = ?', g.project_id)!;
+    const p = get<{ name: string; client: string; color: string }>(
+      core.db,
+      'SELECT name, client, color FROM projects WHERE id = ?',
+      g.project_id
+    )!;
     return { label: g.label, name: g.name, needsPassword: !!g.password_hash, project: p };
   });
 
@@ -134,7 +163,13 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     if (!g.name && body.name) run(core.db, 'UPDATE guests SET name = ? WHERE id = ?', body.name, g.id);
     run(core.db, 'UPDATE guests SET last_used_at = ? WHERE id = ?', new Date().toISOString(), g.id);
     setSessionCookie(core, reply, core.auth.createSession('guest', g.id, clientIp(req), userAgent(req)));
-    core.audit.write({ projectId: g.project_id, principal: null, action: 'guest.enter', detail: { guest: g.label, name: body.name || g.name }, ip: clientIp(req) });
+    core.audit.write({
+      projectId: g.project_id,
+      principal: null,
+      action: 'guest.enter',
+      detail: { guest: g.label, name: body.name || g.name },
+      ip: clientIp(req)
+    });
     const p = get<{ slug: string }>(core.db, 'SELECT slug FROM projects WHERE id = ?', g.project_id)!;
     return { ok: true, slug: p.slug };
   });

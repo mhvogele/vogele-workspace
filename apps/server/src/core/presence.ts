@@ -4,12 +4,21 @@
  */
 import type { Principal } from '@vw/sdk/shared';
 
+/** Ohne neues Lebenszeichen verschwindet eine Person nach dieser Zeit aus der Anzeige. */
 export const PRESENCE_TTL_MS = 45_000;
 /** So viele Datensätze darf eine Person gleichzeitig „offen“ haben; ältere fallen heraus. */
 export const PRESENCE_MAX_PER_PERSON = 20;
 
-export interface Viewer { key: string; name: string; kind: 'user' | 'guest'; editing: boolean; since: string }
+/** Eine Person, die gerade etwas ansieht oder bearbeitet. */
+export interface Viewer {
+  key: string;
+  name: string;
+  kind: 'user' | 'guest';
+  editing: boolean;
+  since: string;
+}
 
+/** Merkt sich im Speicher, wer gerade was ansieht („wer bearbeitet gerade“). */
 export class Presence {
   /** projectId → resource → principalKey → Eintrag */
   private map = new Map<string, Map<string, Map<string, Viewer & { seen: number }>>>();
@@ -34,8 +43,12 @@ export class Presence {
     byRes.set(resource, viewers);
     const prev = viewers.get(key);
     viewers.set(key, {
-      key, name: p.kind === 'user' ? (p.name || p.email) : (p.name || 'Kunde'), kind: p.kind, editing,
-      since: prev?.since ?? new Date(now).toISOString(), seen: now
+      key,
+      name: p.kind === 'user' ? p.name || p.email : p.name || 'Kunde',
+      kind: p.kind,
+      editing,
+      since: prev?.since ?? new Date(now).toISOString(),
+      seen: now
     });
     return this.others(projectId, resource, key, now);
   }
@@ -44,7 +57,8 @@ export class Presence {
     const key = `${p.kind}:${p.id}`;
     this.drop(projectId, resource, key);
     const mine = this.byPerson.get(key)?.filter((x) => x !== `${projectId}\u0000${resource}`);
-    if (mine?.length) this.byPerson.set(key, mine); else this.byPerson.delete(key);
+    if (mine?.length) this.byPerson.set(key, mine);
+    else this.byPerson.delete(key);
   }
 
   private drop(projectId: string, resource: string, key: string) {
@@ -68,8 +82,12 @@ export class Presence {
       if (!byRes.size) this.map.delete(pid);
     }
     for (const [k, slots] of this.byPerson) {
-      const live = slots.filter((slot) => { const [pid, res] = slot.split('\u0000'); return this.map.get(pid)?.get(res)?.has(k); });
-      if (live.length) this.byPerson.set(k, live); else this.byPerson.delete(k);
+      const live = slots.filter((slot) => {
+        const [pid, res] = slot.split('\u0000');
+        return this.map.get(pid)?.get(res)?.has(k);
+      });
+      if (live.length) this.byPerson.set(k, live);
+      else this.byPerson.delete(k);
     }
   }
 
@@ -85,7 +103,10 @@ export class Presence {
     if (!viewers) return [];
     const out: Viewer[] = [];
     for (const [k, v] of viewers) {
-      if (now - v.seen > PRESENCE_TTL_MS) { viewers.delete(k); continue; }
+      if (now - v.seen > PRESENCE_TTL_MS) {
+        viewers.delete(k);
+        continue;
+      }
       if (k !== exceptKey) out.push({ key: v.key, name: v.name, kind: v.kind, editing: v.editing, since: v.since });
     }
     return out;

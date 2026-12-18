@@ -5,9 +5,17 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ViewActive } from './index';
 
-export interface Viewer { key: string; name: string; kind: 'user' | 'guest'; editing: boolean; since: string }
+/** Eine Person, die gerade etwas ansieht oder bearbeitet. */
+export interface Viewer {
+  key: string;
+  name: string;
+  kind: 'user' | 'guest';
+  editing: boolean;
+  since: string;
+}
 type Beat = (resource: string, opts?: { editing?: boolean; leave?: boolean }) => Promise<Viewer[]>;
 
+/** So oft meldet die Oberfläche „ich bin noch da“. */
 export const PRESENCE_INTERVAL_MS = 15_000;
 
 /** Meldet Anwesenheit für `resource` (null = nichts offen) und liefert die anderen Anwesenden. */
@@ -23,18 +31,36 @@ export function usePresence(beat: Beat | undefined, resourceIn: string | null, e
   editingRef.current = editing;
   const has = !!beat;
   useEffect(() => {
-    if (!has || !resource) { setViewers([]); return; }
+    if (!has || !resource) {
+      setViewers([]);
+      return;
+    }
     let alive = true;
-    const tick = () => beatRef.current?.(resource, { editing: editingRef.current }).then((v) => alive && setViewers(v)).catch(() => undefined);
+    const tick = () =>
+      beatRef
+        .current?.(resource, { editing: editingRef.current })
+        .then((v) => alive && setViewers(v))
+        .catch(() => undefined);
     void tick();
     const id = setInterval(tick, PRESENCE_INTERVAL_MS);
-    return () => { alive = false; clearInterval(id); void beatRef.current?.(resource, { leave: true }).catch(() => undefined); };
+    return () => {
+      alive = false;
+      clearInterval(id);
+      void beatRef.current?.(resource, { leave: true }).catch(() => undefined);
+    };
   }, [has, resource]);
   // Wechsel zwischen Ansehen und Bearbeiten sofort melden
   const first = useRef(true);
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    if (resource) void beatRef.current?.(resource, { editing }).then(setViewers).catch(() => undefined);
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (resource)
+      void beatRef
+        .current?.(resource, { editing })
+        .then(setViewers)
+        .catch(() => undefined);
   }, [resource, editing]);
   return viewers;
 }
@@ -49,13 +75,16 @@ export function PresenceBar({ viewers }: { viewers: Viewer[] }) {
         <span className="muted">Gerade hier:</span>
         {viewers.map((v) => (
           <span key={v.key} className={`who${v.editing ? ' editing' : ''}`} title={v.editing ? 'bearbeitet gerade' : 'sieht sich das an'}>
-            <span className="dot" />{v.name}{v.kind === 'guest' ? ' (Kunde)' : ''}
+            <span className="dot" />
+            {v.name}
+            {v.kind === 'guest' ? ' (Kunde)' : ''}
           </span>
         ))}
       </div>
       {editors.length > 0 && (
         <div className="presence-warn">
-          {editors.map((e) => e.name).join(', ')} {editors.length === 1 ? 'bearbeitet' : 'bearbeiten'} das gerade. Beim Speichern gewinnt, wer zuerst speichert; der andere bekommt einen Hinweis.
+          {editors.map((e) => e.name).join(', ')} {editors.length === 1 ? 'bearbeitet' : 'bearbeiten'} das gerade. Beim Speichern gewinnt,
+          wer zuerst speichert; der andere bekommt einen Hinweis.
         </div>
       )}
     </div>

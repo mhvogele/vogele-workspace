@@ -99,3 +99,21 @@ vitest 3 bringt die 3 Audit-Funde mit; ESLint mit `react-hooks` fehlt (6 `eslint
 4. `React.lazy` für Module und öffentliche Seiten.
 5. Klickbare Karten und Listen als Buttons/Links.
 6. `Builder` (Fragebögen) und `website/src/server.ts` aufteilen.
+
+## Behoben (18.12.2026)
+
+- **Blocker 1:** Passwortwechsel im Portal beendet alle anderen Portal-Sitzungen (`Clients.destroyAllFor(id, exceptToken)`), Test in `portal.test.ts`.
+- **Blocker 2:** Link aus „Passwort vergessen“ gilt 2 Stunden, Einladungen weiter 14 Tage (`issueSetupLink(id, { hours })`), Test.
+- **Blocker 3:** `cleanHtml` zerlegt HTML jetzt in einem linearen Durchgang (eigener Tokenizer statt Regex, Anführungszeichen nur in einem kurzen Fenster). 420 kB bösartige Eingaben unter 0,2 s; Test mit Zeitgrenze.
+- **Blocker 4:** JSDoc an allen Exporten; ESLint-Regel `jsdoc/require-jsdoc` hält das fest (`npm run lint`, Teil von `npm run check`).
+- **Blocker 5:** Prettier (printWidth 140) über den ganzen Code; Handler in Freigaben als benannte Funktionen, Kurznamen ausgeschrieben.
+- **6:** SMTP mit `requireTLS`.
+- **8:** `any` in Portal-Routen und öffentlichem Fragebogen typisiert; übrige `any` als Warnung im Linter sichtbar.
+- **9:** Modul-Oberflächen werden bei Bedarf geladen; Haupt-Bundle 551 kB → 330 kB.
+- **10:** Klickbare Karten und Listen über `clickable()` aus `@vw/ui` per Tastatur bedienbar (Tab, Enter, Leertaste).
+- **11:** ESLint 10 mit `react-hooks` und `jsdoc`, vitest 5; `npm audit`: 0 Funde.
+- **12:** Dateien nur noch für Bilder, PDF und reinen Text inline, sonst Download; zusätzlich `Content-Security-Policy: sandbox` (außer PDF).
+- **13:** Entfällt derzeit: Kundenkonten lassen sich noch nicht deaktivieren. Beim Bau dieser Funktion auch die Zugangs-Sitzungen beenden.
+- **14:** Benachrichtigungen lesen die Einstellungen aller Empfänger in einer Abfrage.
+- **15:** Docker-Basis `node:22.23-alpine`, `.nvmrc`.
+- **Offen:** 7 (große Komponenten `Builder` und `website/src/server.ts` aufteilen).

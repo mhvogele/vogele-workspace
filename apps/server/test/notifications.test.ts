@@ -12,7 +12,11 @@ const ap = (pid: string) => `/api/p/${pid}/m/approvals`;
 
 async function setup() {
   const sent: { cfg: SmtpConfig; msg: MailMessage }[] = [];
-  t = await testApp([approvals, website, notes], { mailTransport: async (cfg, msg) => { sent.push({ cfg, msg }); } });
+  t = await testApp([approvals, website, notes], {
+    mailTransport: async (cfg, msg) => {
+      sent.push({ cfg, msg });
+    }
+  });
   t.user('a@vogele.io', 'admin', 'Admin');
   t.user('m@vogele.io', 'member', 'Mia');
   t.user('x@vogele.io', 'member', 'Xaver'); // nicht im Projekt
@@ -29,7 +33,13 @@ async function setup() {
 }
 
 const decide = (c: any, pid: string, item: any, v: any, decision = 'approved') =>
-  c.post(`${ap(pid)}/items/${item.id}/decide`, { versionId: v.id, decision, comment: decision === 'changes' ? 'Bitte größer' : '', name: 'Erika Muster', confirm: true });
+  c.post(`${ap(pid)}/items/${item.id}/decide`, {
+    versionId: v.id,
+    decision,
+    comment: decision === 'changes' ? 'Bitte größer' : '',
+    name: 'Erika Muster',
+    confirm: true
+  });
 
 describe('Benachrichtigungen', () => {
   it('Freigabe durch den Kunden: Glocke für Projektleute, nicht für Fremde und nicht für den Auslöser', async () => {
@@ -41,7 +51,13 @@ describe('Benachrichtigungen', () => {
     expect((await decide(kunde, p.id, item, v1)).status).toBe(200);
     const list = (await a.get('/api/notifications')).json;
     expect(list.unread).toBe(1);
-    expect(list.items[0]).toMatchObject({ type: 'approvals.decided', title: 'Logo-Entwurf wurde freigegeben', link: `/p/${p.slug}/approvals/${item.id}`, read: false, projectName: 'Testprojekt' });
+    expect(list.items[0]).toMatchObject({
+      type: 'approvals.decided',
+      title: 'Logo-Entwurf wurde freigegeben',
+      link: `/p/${p.slug}/approvals/${item.id}`,
+      read: false,
+      projectName: 'Testprojekt'
+    });
     expect(list.items[0].body).toContain('Erika Muster');
     expect((await x.get('/api/notifications')).json.items).toEqual([]);
 
@@ -65,8 +81,22 @@ describe('Benachrichtigungen', () => {
     expect(sent).toHaveLength(0); // Versand nicht eingerichtet
 
     // Nur Admin darf einrichten; Passwort wird nie zurückgegeben
-    expect((await m.put('/api/admin/mail', { host: 'smtp.test', port: 587, secure: false, user: 'ws', from: 'ws@vogele.test', pass: 'pw' })).status).toBe(403);
-    expect((await a.put('/api/admin/mail', { host: 'smtp.test', port: 587, secure: false, user: 'ws', from: 'VOGELE Workspace <ws@vogele.test>', pass: 'pw-123' })).status).toBe(200);
+    expect(
+      (await m.put('/api/admin/mail', { host: 'smtp.test', port: 587, secure: false, user: 'ws', from: 'ws@vogele.test', pass: 'pw' }))
+        .status
+    ).toBe(403);
+    expect(
+      (
+        await a.put('/api/admin/mail', {
+          host: 'smtp.test',
+          port: 587,
+          secure: false,
+          user: 'ws',
+          from: 'VOGELE Workspace <ws@vogele.test>',
+          pass: 'pw-123'
+        })
+      ).status
+    ).toBe(200);
     const cfg = (await a.get('/api/admin/mail')).json;
     expect(cfg).toMatchObject({ host: 'smtp.test', passSet: true, enabled: true, source: 'settings' });
     expect(JSON.stringify(cfg)).not.toContain('pw-123');
@@ -83,7 +113,12 @@ describe('Benachrichtigungen', () => {
     const decided = s.types.find((x: any) => x.type === 'approvals.decided');
     expect(decided).toMatchObject({ inApp: true, email: true, module: 'Freigaben' });
     expect(s.types.find((x: any) => x.type === 'approvals.mark')).toMatchObject({ inApp: true, email: false });
-    await m.put('/api/me/notification-settings', { prefs: [{ type: 'approvals.decided', inApp: false, email: false }, { type: 'gibts.nicht', inApp: true, email: true }] });
+    await m.put('/api/me/notification-settings', {
+      prefs: [
+        { type: 'approvals.decided', inApp: false, email: false },
+        { type: 'gibts.nicht', inApp: true, email: true }
+      ]
+    });
 
     const v2 = (await a.upload(`${ap(p.id)}/items/${item.id}/versions`, [{ name: 'logo2.png', mime: 'image/png', data: PNG }])).json;
     const before = (await m.get('/api/notifications')).json.items.length;
@@ -146,7 +181,11 @@ describe('Benachrichtigungen', () => {
   });
 
   it('Testversand ohne Einrichtung meldet verständlich, Fehler des Servers kommen als 502', async () => {
-    t = await testApp([approvals], { mailTransport: async () => { throw new Error('535 Authentication failed'); } });
+    t = await testApp([approvals], {
+      mailTransport: async () => {
+        throw new Error('535 Authentication failed');
+      }
+    });
     t.user('a@vogele.io', 'admin');
     const a = await t.login('a@vogele.io');
     const r = await a.post('/api/admin/mail/test');

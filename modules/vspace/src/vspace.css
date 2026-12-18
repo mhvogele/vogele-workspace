@@ -1,10 +1,45 @@
 /* V-SPACE-Editor: Folien aus Bildern, Vorschaubilder, eingeklappter Rahmen */
-.vs-drop { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px dashed var(--line); background: var(--room2); transition: border-color .15s, background .15s; }
-.vs-drop.over { border-color: var(--fg, #fff); background: var(--room3, rgba(255,255,255,.06)); }
-.vs-thumb { width: 64px; aspect-ratio: 16 / 9; object-fit: cover; vertical-align: middle; margin-right: 10px; border: 1px solid var(--line); background: #000; }
-.vs-frame { padding: 12px 16px; }
-.vs-frame > summary { cursor: pointer; list-style: none; }
-.vs-frame > summary::-webkit-details-marker { display: none; }
-.vs-frame > summary::before { content: '▸ '; }
-.vs-frame[open] > summary::before { content: '▾ '; }
-.vs-frame[open] > summary { margin-bottom: 12px; }
+.vs-drop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  background: var(--room2);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.vs-drop.over {
+  border-color: var(--fg, #fff);
+  background: var(--room3, rgba(255, 255, 255, 0.06));
+}
+.vs-thumb {
+  width: 64px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  vertical-align: middle;
+  margin-right: 10px;
+  border: 1px solid var(--line);
+  background: #000;
+}
+.vs-frame {
+  padding: 12px 16px;
+}
+.vs-frame > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.vs-frame > summary::-webkit-details-marker {
+  display: none;
+}
+.vs-frame > summary::before {
+  content: '▸ ';
+}
+.vs-frame[open] > summary::before {
+  content: '▾ ';
+}
+.vs-frame[open] > summary {
+  margin-bottom: 12px;
+}

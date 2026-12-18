@@ -26,20 +26,37 @@ import { mountModules } from './core/runtime';
  */
 export function isPrivateAddress(addr: string): boolean {
   const a = addr.replace(/^::ffff:/, '');
-  return a === '::1' || /^127\./.test(a) || /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a) || /^f[cd][0-9a-f]{2}:/i.test(a);
+  return (
+    a === '::1' ||
+    /^127\./.test(a) ||
+    /^10\./.test(a) ||
+    /^192\.168\./.test(a) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(a) ||
+    /^f[cd][0-9a-f]{2}:/i.test(a)
+  );
 }
 
+/** Optionen für buildApp, vor allem für Tests (Attrappen für Claude und E-Mail). */
 export interface BuildOptions {
   aiFactory?: ClientFactory;
   dbFile?: string;
   mailTransport?: MailTransport;
 }
 
-export async function buildApp(config: Config, modules: ServerModule[], opts: BuildOptions = {}): Promise<{ app: FastifyInstance; core: Core; bootstrapped: boolean }> {
+/** Baut die Fastify-App mit Kern, allen Routen und den übergebenen Modulen. Gibt App, Kern und Ersteinrichtungs-Link zurück. */
+export async function buildApp(
+  config: Config,
+  modules: ServerModule[],
+  opts: BuildOptions = {}
+): Promise<{ app: FastifyInstance; core: Core; bootstrapped: boolean }> {
   const core = new Core(config, modules, opts);
-  const app = Fastify({ logger: false, trustProxy: (addr: string, hop: number) => hop < config.trustProxyHops && isPrivateAddress(addr), bodyLimit: 2 * 1024 * 1024,
+  const app = Fastify({
+    logger: false,
+    trustProxy: (addr: string, hop: number) => hop < config.trustProxyHops && isPrivateAddress(addr),
+    bodyLimit: 2 * 1024 * 1024,
     // Hängende Anfragen nicht ewig offen halten (Uploads über langsame Leitungen brauchen etwas Luft)
-    requestTimeout: 300_000 });
+    requestTimeout: 300_000
+  });
 
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 20 } });

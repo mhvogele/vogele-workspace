@@ -4,8 +4,15 @@
  */
 import type { ApiClient } from '@vw/sdk/web';
 
+/** Fehler aus einer API-Antwort mit Status, Code und deutscher Meldung. */
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public code?: string) { super(message); }
+  constructor(
+    public status: number,
+    message: string,
+    public code?: string
+  ) {
+    super(message);
+  }
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -25,6 +32,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   return data as T;
 }
 
+/** API-Client für die Oberfläche (JSON, Uploads, CSRF-Kopfzeile) unter `base`. */
 export function client(base = ''): ApiClient {
   const u = (p: string) => base + p;
   return {

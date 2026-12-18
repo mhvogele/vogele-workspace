@@ -96,7 +96,7 @@ export default defineWebModule({ id: 'tasks', name: 'Aufgaben', icon: 'board', V
 
 ## 4. Registrieren
 
-Je eine Zeile in `apps/server/src/modules.ts` und `apps/web/src/modules.ts`.
+Je eine Zeile in `apps/server/src/modules.ts` und `apps/web/src/modules.ts`. In der Oberfläche steht dort `{ id, name, load: () => import('@vw/module-<id>/web') }`: Die Oberfläche wird erst geladen, wenn sie gebraucht wird; Kennung und Name müssen zum Modul passen (ein Test prüft das).
 
 ## 5. Tests
 

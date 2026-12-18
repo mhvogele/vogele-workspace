@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { smtpFromEnv, type SmtpConfig } from './core/mail';
 
+/** Laufzeit-Einstellungen des Servers, aus Umgebungsvariablen gelesen. */
 export interface Config {
   port: number;
   host: string;
@@ -48,6 +49,7 @@ function readVersion(): string {
   }
 }
 
+/** Liest die Einstellungen aus der Umgebung, prüft sie und ergänzt Vorgaben. `overrides` ersetzt einzelne Werte (Tests). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<Config> = {}): Config {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const cfg: Config = {
@@ -70,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
   };
   if (cfg.appSecret.length < 32) throw new Error('APP_SECRET muss mindestens 32 Zeichen lang sein.');
   // Mit dem Entwicklungs-Schlüssel wären gespeicherte Geheimnisse (Claude-Schlüssel) für jeden entschlüsselbar.
-  if (cfg.secureCookies && !cfg.testing && cfg.appSecret.startsWith('dev-secret')) throw new Error('APP_SECRET fehlt. Im Betrieb (https) ist ein eigener geheimer Schlüssel Pflicht.');
+  if (cfg.secureCookies && !cfg.testing && cfg.appSecret.startsWith('dev-secret'))
+    throw new Error('APP_SECRET fehlt. Im Betrieb (https) ist ein eigener geheimer Schlüssel Pflicht.');
   return cfg;
 }

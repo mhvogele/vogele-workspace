@@ -21,14 +21,22 @@ export type { Level, Principal, FileInfo } from './shared';
 
 /** Fehler mit HTTP-Status. Die Meldung wird dem Nutzer angezeigt, also verständlich auf Deutsch. */
 export class HttpError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
+  constructor(
+    public status: number,
+    message: string,
+    public code?: string
+  ) {
     super(message);
   }
 }
 
+/** Fehler 400 mit deutscher Meldung (ungültige Eingabe). */
 export const badRequest = (msg: string) => new HttpError(400, msg, 'bad_request');
+/** Fehler 404 mit deutscher Meldung. */
 export const notFound = (msg = 'Nicht gefunden.') => new HttpError(404, msg, 'not_found');
+/** Fehler 403 mit deutscher Meldung. */
 export const forbidden = (msg = 'Dafür fehlt die Berechtigung.') => new HttpError(403, msg, 'forbidden');
+/** Fehler 409 mit deutscher Meldung (z. B. veralteter Stand). */
 export const conflict = (msg: string) => new HttpError(409, msg, 'conflict');
 
 /**
@@ -62,8 +70,14 @@ export interface RawResponse {
   body: string | Buffer | Uint8Array;
   headers?: Record<string, string>;
 }
-export const raw = (body: RawResponse['body'], contentType: string, headers?: Record<string, string>, status?: number): RawResponse =>
-  ({ kind: 'raw', body, contentType, headers, status });
+/** Antwort ohne JSON (HTML, ZIP, Weiterleitung) mit Typ, Kopfzeilen und Status. */
+export const raw = (body: RawResponse['body'], contentType: string, headers?: Record<string, string>, status?: number): RawResponse => ({
+  kind: 'raw',
+  body,
+  contentType,
+  headers,
+  status
+});
 
 /** Antwort mit einer gespeicherten Datei des Moduls. */
 export interface FileResponse {
@@ -72,8 +86,10 @@ export interface FileResponse {
   /** true = im Browser anzeigen, false = herunterladen */
   inline?: boolean;
 }
+/** Antwort mit einer gespeicherten Datei. */
 export const sendFile = (fileId: string, inline = true): FileResponse => ({ kind: 'file', fileId, inline });
 
+/** Was jede Modul-Anfrage enthält: geprüfter Body, Parameter, Query. */
 export interface RequestBase<B = any> {
   params: Record<string, string>;
   query: Record<string, string | undefined>;
@@ -90,6 +106,7 @@ export interface ModuleRequest<B = any> extends RequestBase<B> {
   level: Level;
 }
 
+/** Eine hochgeladene Datei (schon gegen Typ und Größe geprüft). */
 export interface UploadedFile {
   field: string;
   name: string;
@@ -97,10 +114,14 @@ export interface UploadedFile {
   data: Buffer;
 }
 
+/** Routen-Funktion eines Moduls. */
 export type Handler<B = any> = (req: ModuleRequest<B>) => unknown | Promise<unknown>;
+/** Routen-Funktion für Datei-Uploads. */
 export type UploadHandler = (req: ModuleRequest<Record<string, string>>, files: UploadedFile[]) => unknown | Promise<unknown>;
+/** Routen-Funktion für öffentliche Routen (ohne Anmeldung). */
 export type PublicHandler<B = any> = (req: RequestBase<B>) => unknown | Promise<unknown>;
 
+/** Optionen einer Modul-Route: nötige Stufe und Body-Schema. */
 export interface RouteOptions<S extends z.ZodTypeAny | undefined = undefined> {
   /** Mindeststufe. `manage` heißt: nur VOGELE-Konten mit Projektzugriff. */
   level: Level;
@@ -108,12 +129,25 @@ export interface RouteOptions<S extends z.ZodTypeAny | undefined = undefined> {
   body?: S;
 }
 
+/** Registriert geschützte Routen eines Moduls (unter /api/p/:projectId/m/<modul>). */
 export interface ModuleRouter {
   get(path: string, opts: RouteOptions, h: Handler): void;
   delete(path: string, opts: RouteOptions, h: Handler): void;
-  post<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: RouteOptions<S>, h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
-  put<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: RouteOptions<S>, h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
-  patch<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: RouteOptions<S>, h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
+  post<S extends z.ZodTypeAny | undefined = undefined>(
+    path: string,
+    opts: RouteOptions<S>,
+    h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>
+  ): void;
+  put<S extends z.ZodTypeAny | undefined = undefined>(
+    path: string,
+    opts: RouteOptions<S>,
+    h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>
+  ): void;
+  patch<S extends z.ZodTypeAny | undefined = undefined>(
+    path: string,
+    opts: RouteOptions<S>,
+    h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>
+  ): void;
   /** Datei-Upload (multipart/form-data). Größenlimit kommt aus der Kern-Konfiguration. */
   /**
    * Datei-Upload. `maxFileMb` (Standard: Server-Grenze) und `maxFiles` (Standard 10) werden schon beim
@@ -122,9 +156,14 @@ export interface ModuleRouter {
   upload(path: string, opts: { level: Level; accept?: string[]; maxFileMb?: number; maxFiles?: number }, h: UploadHandler): void;
 }
 
+/** Registriert öffentliche Routen eines Moduls (unter /api/public/m/<modul>). */
 export interface PublicRouter {
   get(path: string, h: PublicHandler): void;
-  post<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: { body?: S }, h: PublicHandler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
+  post<S extends z.ZodTypeAny | undefined = undefined>(
+    path: string,
+    opts: { body?: S },
+    h: PublicHandler<S extends z.ZodTypeAny ? z.infer<S> : any>
+  ): void;
 }
 
 /** Datenbankzugriff eines Moduls. Nur Tabellen mit dem eigenen Präfix sind erlaubt. */
@@ -138,6 +177,7 @@ export interface ModuleDb {
   tx<T>(fn: () => T): T;
 }
 
+/** Dateien des Moduls speichern, lesen, löschen. */
 export interface FileService {
   save(input: { projectId: string; name: string; mime: string; data: Buffer | Uint8Array; createdBy: string }): FileInfo;
   info(fileId: string): FileInfo | null;
@@ -147,11 +187,13 @@ export interface FileService {
   remove(fileId: string): void;
 }
 
+/** Einträge ins Prüfprotokoll schreiben. */
 export interface AuditService {
   /** Schreibt einen Eintrag ins Projektprotokoll. */
   log(req: { projectId: string; principal: Principal | null }, action: string, detail?: Record<string, unknown>): void;
 }
 
+/** Ereignisse zwischen Modulen und Kern. */
 export interface EventBus {
   emit(event: string, payload: Record<string, unknown>): void;
   on(event: string, handler: (payload: Record<string, unknown>) => void): void;
@@ -167,6 +209,7 @@ export interface NotificationType {
   email?: boolean;
 }
 
+/** Eine Benachrichtigung: Projekt, Art, Text, Ziel und wer sie ausgelöst hat. */
 export interface NotifyInput {
   projectId: string;
   /** Eine der Arten aus `ServerModule.notifications` */
@@ -191,6 +234,7 @@ export interface NotifyInput {
   clients?: boolean;
 }
 
+/** Benachrichtigungen an VOGELE-Personen (und optional Kunden) senden. */
 export interface NotifyService {
   /** Benachrichtigt alle VOGELE-Personen mit Zugriff auf das Projekt (nach ihren Einstellungen). Wirft nie. */
   send(input: NotifyInput): void;
@@ -205,15 +249,23 @@ export interface PortalItem {
   path?: string;
 }
 
+/** Zugang zu Claude (nur, wenn global und im Projekt eingeschaltet). */
 export interface AiService {
   /** Ist Claude im Workspace und in diesem Projekt eingeschaltet und ein Schlüssel hinterlegt? */
   isEnabled(projectId: string): boolean;
   /** Freitext-Antwort. Wirft 409, wenn Claude aus ist. */
   text(input: { projectId: string; system: string; prompt: string; maxTokens?: number }): Promise<string>;
   /** Strukturierte Antwort nach Zod-Schema. Wirft 409, wenn Claude aus ist. */
-  json<S extends z.ZodTypeAny>(input: { projectId: string; system: string; prompt: string; schema: S; maxTokens?: number }): Promise<z.infer<S>>;
+  json<S extends z.ZodTypeAny>(input: {
+    projectId: string;
+    system: string;
+    prompt: string;
+    schema: S;
+    maxTokens?: number;
+  }): Promise<z.infer<S>>;
 }
 
+/** Einstellungen eines Moduls je Projekt. */
 export interface ModuleSettings {
   get<T = unknown>(key: string, fallback: T): T;
   set(key: string, value: unknown): void;
@@ -245,6 +297,7 @@ export interface HistoryService {
 /** So viele Fassungen bleiben je Datensatz erhalten. */
 export const HISTORY_LIMIT = 50;
 
+/** Alles, was ein Modul vom Kern bekommt. Mehr nicht: Module importieren nie aus apps/server. */
 export interface ModuleContext {
   readonly moduleId: string;
   readonly db: ModuleDb;
@@ -273,12 +326,14 @@ export interface ModuleContext {
   log(msg: string, extra?: Record<string, unknown>): void;
 }
 
+/** Eine Datenbank-Migration eines Moduls (nur Tabellen mit Präfix m_<modul>_). */
 export interface Migration {
   /** Eindeutig und unveränderlich, z. B. '001-start'. Bereits gelaufene Migrationen nie ändern. */
   id: string;
   sql: string;
 }
 
+/** Definition eines Server-Moduls: Kennung, Migrationen, Routen, Rechte, Benachrichtigungen. */
 export interface ServerModule {
   id: string;
   name: string;
@@ -316,7 +371,6 @@ export interface ServerModule {
 export const defineServerModule = (m: ServerModule): ServerModule => m;
 
 // ---- Kleine Sicherheits-Helfer für Module (nur Node) --------------------------------
-
 
 /** Zufälliges, URL-taugliches Token (Standard 24 Byte ≈ 32 Zeichen). */
 export const secureToken = (bytes = 24) => randomBytes(bytes).toString('base64url');

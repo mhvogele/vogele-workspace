@@ -10,6 +10,7 @@ import type { Level, Principal, Project, PublicGuest } from './shared';
 
 export type { Level, Principal, Project } from './shared';
 
+/** API-Zugriff für eine Modul-Oberfläche (Pfade relativ zum Modul). */
 export interface ApiClient {
   get<T = any>(path: string): Promise<T>;
   post<T = any>(path: string, body?: unknown): Promise<T>;
@@ -21,6 +22,7 @@ export interface ApiClient {
   url(path: string): string;
 }
 
+/** Was eine Modul-Oberfläche vom Rahmen bekommt. */
 export interface ModuleViewProps {
   project: Project;
   principal: Principal;
@@ -49,7 +51,12 @@ export interface ModuleViewProps {
 /** Kundenzugänge aus Sicht eines Moduls */
 export interface GuestTools {
   list(): Promise<PublicGuest[]>;
-  create(input: { label: string; name?: string; email?: string; permissions: Record<string, Level> }): Promise<{ guest: PublicGuest; link: string }>;
+  create(input: {
+    label: string;
+    name?: string;
+    email?: string;
+    permissions: Record<string, Level>;
+  }): Promise<{ guest: PublicGuest; link: string }>;
   /** Rechte ändern (nur die genannten Module, die übrigen bleiben) */
   setPermissions(id: string, permissions: Record<string, Level>): Promise<PublicGuest>;
   /** Neuer Link; der alte Link dieses Zugangs wird ungültig */
@@ -62,14 +69,22 @@ export interface GuestTools {
 }
 
 /** Eine andere Person, die gerade denselben Datensatz offen hat. */
-export interface PresenceViewer { key: string; name: string; kind: 'user' | 'guest'; editing: boolean; since: string }
+export interface PresenceViewer {
+  key: string;
+  name: string;
+  kind: 'user' | 'guest';
+  editing: boolean;
+  since: string;
+}
 
+/** Was eine öffentliche Modul-Seite (ohne Anmeldung) bekommt. */
 export interface PublicViewProps {
   /** API mit Basis `/api/public/m/<moduleId>` */
   api: ApiClient;
   params: Record<string, string>;
 }
 
+/** Definition einer Modul-Oberfläche. */
 export interface WebModule {
   id: string;
   name: string;
@@ -80,4 +95,5 @@ export interface WebModule {
   publicPages?: { path: string; View: ComponentType<PublicViewProps>; bare?: boolean }[];
 }
 
+/** Hilfe für typsichere Modul-Oberflächen. */
 export const defineWebModule = (m: WebModule): WebModule => m;

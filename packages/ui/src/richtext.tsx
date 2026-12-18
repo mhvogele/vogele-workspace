@@ -10,7 +10,12 @@ import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { cleanHtml, textOf, toHtml } from '@vw/sdk/html';
 
 type Mode = 'full' | 'inline';
-interface Tool { label: string; title: string; run: (el: HTMLElement) => void; inline?: boolean }
+interface Tool {
+  label: string;
+  title: string;
+  run: (el: HTMLElement) => void;
+  inline?: boolean;
+}
 
 const exec = (cmd: string, arg?: string) => document.execCommand(cmd, false, arg);
 
@@ -26,9 +31,15 @@ function currentList(root: HTMLElement): HTMLElement | null {
 
 /** Checkliste ein/aus: aus einer Aufzählung wird eine Checkliste und zurück */
 function toggleChecklist(root: HTMLElement) {
-  let list = currentList(root);
-  if (list?.tagName === 'UL' && list.classList.contains('todo')) { list.classList.remove('todo'); return; }
-  if (list && list.tagName === 'UL') { list.classList.add('todo'); return; }
+  const list = currentList(root);
+  if (list?.tagName === 'UL' && list.classList.contains('todo')) {
+    list.classList.remove('todo');
+    return;
+  }
+  if (list && list.tagName === 'UL') {
+    list.classList.add('todo');
+    return;
+  }
   // Neue Liste anlegen. Die Auswahl zeigt danach nicht immer in die Liste (leerer Editor),
   // deshalb die neu entstandene Liste über den Vergleich vorher/nachher finden.
   const before = new Set(root.querySelectorAll('ul'));
@@ -58,7 +69,19 @@ function toggleDone(e: { target: EventTarget; clientX: number }): boolean {
   return true;
 }
 
-export function RichText({ value, onChange, mode = 'full', tools: only, placeholder, label, minHeight, autoFocus, onKeyDown, className }: {
+/** WYSIWYG-Editor (fett, kursiv, Überschriften, Listen, Checklisten); liefert bereinigtes HTML. */
+export function RichText({
+  value,
+  onChange,
+  mode = 'full',
+  tools: only,
+  placeholder,
+  label,
+  minHeight,
+  autoFocus,
+  onKeyDown,
+  className
+}: {
   value: string;
   onChange: (html: string) => void;
   mode?: Mode;
@@ -81,12 +104,17 @@ export function RichText({ value, onChange, mode = 'full', tools: only, placehol
     if (!ref.current || value === last.current) return;
     // Gleicher Text, nur anders geschrieben (z. B. vom Aufrufer umgewandelt): nicht neu setzen,
     // sonst springt der Cursor an den Anfang
-    if (last.current !== null && textOf(toHtml(value)) === textOf(toHtml(last.current))) { last.current = value; return; }
+    if (last.current !== null && textOf(toHtml(value)) === textOf(toHtml(last.current))) {
+      last.current = value;
+      return;
+    }
     const html = mode === 'inline' ? clean(value) : toHtml(value);
     ref.current.innerHTML = html;
     last.current = value;
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (autoFocus) ref.current?.focus(); }, [autoFocus]);
+  useEffect(() => {
+    if (autoFocus) ref.current?.focus();
+  }, [autoFocus]);
 
   const emit = () => {
     const html = clean(ref.current?.innerHTML ?? '');
@@ -97,13 +125,40 @@ export function RichText({ value, onChange, mode = 'full', tools: only, placehol
   return (
     // Steht der Editor in einem <label> (Field), würde ein Klick sonst den ersten Knopf der Leiste
     // fokussieren statt den Text. preventDefault auf click verhindert nur diese Weiterleitung.
-    <div className={`rt-box${mode === 'inline' ? ' rt-inline' : ''}${className ? ' ' + className : ''}`} onClick={(e) => e.preventDefault()}>
+    <div
+      className={`rt-box${mode === 'inline' ? ' rt-inline' : ''}${className ? ' ' + className : ''}`}
+      onClick={(e) => e.preventDefault()}
+    >
       <div className="rt-tools" role="toolbar" aria-label="Format">
         {tools.map((t) => (
-          <button key={t.label} type="button" title={t.title}
-            onMouseDown={(e) => { e.preventDefault(); const el = ref.current; if (!el) return; el.focus(); t.run(el); emit(); }}>{t.label}</button>
+          <button
+            key={t.label}
+            type="button"
+            title={t.title}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const el = ref.current;
+              if (!el) return;
+              el.focus();
+              t.run(el);
+              emit();
+            }}
+          >
+            {t.label}
+          </button>
         ))}
-        <button type="button" title="Rückgängig (Strg+Z)" onMouseDown={(e) => { e.preventDefault(); ref.current?.focus(); exec('undo'); emit(); }}>↶</button>
+        <button
+          type="button"
+          title="Rückgängig (Strg+Z)"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            ref.current?.focus();
+            exec('undo');
+            emit();
+          }}
+        >
+          ↶
+        </button>
       </div>
       <div
         ref={ref}
@@ -117,10 +172,21 @@ export function RichText({ value, onChange, mode = 'full', tools: only, placehol
         data-placeholder={placeholder}
         onInput={emit}
         onFocus={() => exec('defaultParagraphSeparator', 'p')}
-        onPaste={(e) => { e.preventDefault(); exec('insertText', e.clipboardData.getData('text/plain')); }}
-        onMouseDown={(e) => { if (toggleDone(e)) { e.preventDefault(); emit(); } }}
+        onPaste={(e) => {
+          e.preventDefault();
+          exec('insertText', e.clipboardData.getData('text/plain'));
+        }}
+        onMouseDown={(e) => {
+          if (toggleDone(e)) {
+            e.preventDefault();
+            emit();
+          }
+        }}
         onKeyDown={(e) => {
-          if (mode === 'inline' && e.key === 'Enter') { e.preventDefault(); exec('insertLineBreak'); }
+          if (mode === 'inline' && e.key === 'Enter') {
+            e.preventDefault();
+            exec('insertLineBreak');
+          }
           onKeyDown?.(e);
         }}
       />
@@ -132,17 +198,33 @@ export function RichText({ value, onChange, mode = 'full', tools: only, placehol
  * Gespeicherten Text anzeigen. Alter reiner Text wird in Absätze umgewandelt.
  * Mit `onToggle` lassen sich Checklisten direkt in der Anzeige abhaken.
  */
-export function RichView({ html, className, onToggle, empty }: { html: string; className?: string; onToggle?: (html: string) => void; empty?: string }) {
+export function RichView({
+  html,
+  className,
+  onToggle,
+  empty
+}: {
+  html: string;
+  className?: string;
+  onToggle?: (html: string) => void;
+  empty?: string;
+}) {
   const out = toHtml(html || '');
   if (!out) return empty ? <p className="muted">{empty}</p> : null;
   return (
-    <div className={`rt${onToggle ? ' rt-check' : ''}${className ? ' ' + className : ''}`}
+    <div
+      className={`rt${onToggle ? ' rt-check' : ''}${className ? ' ' + className : ''}`}
       dangerouslySetInnerHTML={{ __html: out }}
-      onClick={onToggle ? (e) => {
-        const root = e.currentTarget;
-        if (!toggleDone(e)) return;
-        e.stopPropagation();
-        onToggle(cleanHtml(root.innerHTML));
-      } : undefined} />
+      onClick={
+        onToggle
+          ? (e) => {
+              const root = e.currentTarget;
+              if (!toggleDone(e)) return;
+              e.stopPropagation();
+              onToggle(cleanHtml(root.innerHTML));
+            }
+          : undefined
+      }
+    />
   );
 }

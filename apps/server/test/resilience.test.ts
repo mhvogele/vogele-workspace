@@ -71,16 +71,37 @@ describe('Anwesenheit hält den Speicher klein (L-03)', () => {
 /** Modul, dessen Wartung abstürzt, und eines, das danach noch laufen muss */
 let ran: string[] = [];
 const broken = defineServerModule({
-  id: 'kaputt', name: 'Kaputt', version: '1.0.0', description: 'Test', icon: 'x', guestLevels: ['view'],
+  id: 'kaputt',
+  name: 'Kaputt',
+  version: '1.0.0',
+  description: 'Test',
+  icon: 'x',
+  guestLevels: ['view'],
   migrations: [{ id: '001', sql: 'CREATE TABLE m_kaputt_x (id TEXT PRIMARY KEY)' }],
-  maintenance() { ran.push('kaputt'); throw new Error('Absturz in der Wartung'); },
-  routes(r) { r.get('/boom', { level: 'view' }, () => { throw new Error('Absturz im Handler'); }); }
+  maintenance() {
+    ran.push('kaputt');
+    throw new Error('Absturz in der Wartung');
+  },
+  routes(r) {
+    r.get('/boom', { level: 'view' }, () => {
+      throw new Error('Absturz im Handler');
+    });
+  }
 });
 const healthy = defineServerModule({
-  id: 'gesund', name: 'Gesund', version: '1.0.0', description: 'Test', icon: 'x', guestLevels: ['view'],
+  id: 'gesund',
+  name: 'Gesund',
+  version: '1.0.0',
+  description: 'Test',
+  icon: 'x',
+  guestLevels: ['view'],
   migrations: [{ id: '001', sql: 'CREATE TABLE m_gesund_x (id TEXT PRIMARY KEY)' }],
-  maintenance() { ran.push('gesund'); },
-  routes(r) { r.get('/ping', { level: 'view' }, () => ({ ok: true })); }
+  maintenance() {
+    ran.push('gesund');
+  },
+  routes(r) {
+    r.get('/ping', { level: 'view' }, () => ({ ok: true }));
+  }
 });
 
 describe('Ein Fehler legt nicht alles lahm (SPOF im Prozess)', () => {
@@ -126,12 +147,17 @@ describe('Uploads und Exporte belasten den Speicher nur begrenzt (L-04, L-05)', 
 
   it('falscher Dateityp wird vor dem Einlesen abgelehnt, zu große Datei mit 413, zu viele Dateien mit 413', async () => {
     const { a, base, block } = await setup(1);
-    const wrong = await a.upload(`${base}/blocks/${block.id}/files`, [{ name: 'x.exe', mime: 'application/x-msdownload', data: Buffer.alloc(10) }]);
+    const wrong = await a.upload(`${base}/blocks/${block.id}/files`, [
+      { name: 'x.exe', mime: 'application/x-msdownload', data: Buffer.alloc(10) }
+    ]);
     expect(wrong.status).toBe(415);
     const big = await a.upload(`${base}/blocks/${block.id}/files`, [{ name: 'gross.png', mime: 'image/png', data: png(2 * 1024 * 1024) }]);
     expect(big.status).toBe(413);
     expect(big.json.error).toMatch(/zu groß/);
-    const many = await a.upload(`${base}/blocks/${block.id}/files`, Array.from({ length: 11 }, (_, i) => ({ name: `b${i}.png`, mime: 'image/png', data: png(10) })));
+    const many = await a.upload(
+      `${base}/blocks/${block.id}/files`,
+      Array.from({ length: 11 }, (_, i) => ({ name: `b${i}.png`, mime: 'image/png', data: png(10) }))
+    );
     expect(many.status).toBe(413);
     expect(many.json.error).toMatch(/Zu viele Dateien/);
     const ok = await a.upload(`${base}/blocks/${block.id}/files`, [{ name: 'klein.png', mime: 'image/png', data: png(100) }]);

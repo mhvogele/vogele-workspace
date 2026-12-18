@@ -11,6 +11,7 @@ import { Button, ConflictHint, ErrorNote, FileButton, HistoryPanel, Input, fmtDa
 import { cleanHtml, hasOpenQuestion } from './html';
 import type { Block } from './types';
 
+/** Dateitypen für Anhänge an Blöcken (Dateiauswahl). */
 export const ATTACH_ACCEPT = '.png,.jpg,.jpeg,.webp,.gif,.pdf,.doc,.docx';
 
 type Props = {
@@ -42,9 +43,14 @@ const TOOLS: { label: string; title: string; run: () => void }[] = [
 
 /** Gespeicherter Text als HTML zum Anzeigen (zur Sicherheit noch einmal bereinigt) */
 export function Rendered({ html, className = 'ws-text' }: { html: string; className?: string }) {
-  return html ? <div className={className} dangerouslySetInnerHTML={{ __html: cleanHtml(html) }} /> : <p className="ws-empty">Noch kein Text.</p>;
+  return html ? (
+    <div className={className} dangerouslySetInnerHTML={{ __html: cleanHtml(html) }} />
+  ) : (
+    <p className="ws-empty">Noch kein Text.</p>
+  );
 }
 
+/** Editor für einen Block: Text, Anhänge, offene Fragen, optional Claude. */
 export function BlockEditor({ block, api, editable, staff, principalId, aiEnabled, toast, onChanged, onDirty, compact }: Props) {
   const dialog = useDialog();
   const ref = useRef<HTMLDivElement>(null);
@@ -53,7 +59,14 @@ export function BlockEditor({ block, api, editable, staff, principalId, aiEnable
   const [history, setHistory] = useState(false);
   const [instruction, setInstruction] = useState('');
   const dirtyRef = useRef(false);
-  const setDirty = useCallback((d: boolean) => { dirtyRef.current = d; setDirtyState(d); onDirty?.(block.id, d); }, [block.id, onDirty]);
+  const setDirty = useCallback(
+    (d: boolean) => {
+      dirtyRef.current = d;
+      setDirtyState(d);
+      onDirty?.(block.id, d);
+    },
+    [block.id, onDirty]
+  );
 
   // Neuer Stand vom Server (jemand anderes hat gespeichert): übernehmen, solange hier nichts offen ist
   useEffect(() => {
@@ -63,12 +76,17 @@ export function BlockEditor({ block, api, editable, staff, principalId, aiEnable
     if (ref.current) ref.current.innerHTML = cleanHtml(block.html);
   }, [block.textUpdatedAt, block.html, base.at]);
 
-  useEffect(() => { if (ref.current) ref.current.innerHTML = cleanHtml(base.html); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (ref.current) ref.current.innerHTML = cleanHtml(base.html);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(block.id, false), [block.id, onDirty]);
 
   const current = () => cleanHtml(ref.current?.innerHTML ?? '');
   const save = useAction(async () => {
-    const r = await api.put<{ html: string; textUpdatedAt: string }>(`/blocks/${block.id}/text`, { html: current(), baseUpdatedAt: base.at });
+    const r = await api.put<{ html: string; textUpdatedAt: string }>(`/blocks/${block.id}/text`, {
+      html: current(),
+      baseUpdatedAt: base.at
+    });
     setBase({ html: r.html, at: r.textUpdatedAt });
     if (ref.current) ref.current.innerHTML = r.html;
     setDirty(false);
@@ -78,22 +96,30 @@ export function BlockEditor({ block, api, editable, staff, principalId, aiEnable
   const discard = async () => {
     if (!(await dialog.confirm('Änderungen an diesem Text verwerfen?', { ok: 'Verwerfen', danger: true }))) return;
     if (ref.current) ref.current.innerHTML = cleanHtml(base.html);
-    setDirty(false); save.setError(null);
+    setDirty(false);
+    save.setError(null);
   };
   /** Nach einem Konflikt: aktuellen Stand holen. Der eigene Text wird vorher in die Zwischenablage kopiert. */
   const reload = async () => {
     const mine = ref.current?.innerText ?? '';
-    try { await navigator.clipboard?.writeText(mine); toast('Dein Text liegt in der Zwischenablage'); } catch { /* ohne Zwischenablage */ }
+    try {
+      await navigator.clipboard?.writeText(mine);
+      toast('Dein Text liegt in der Zwischenablage');
+    } catch {
+      /* ohne Zwischenablage */
+    }
     const r = await api.get<{ html: string; textUpdatedAt: string }>(`/blocks/${block.id}`);
     setBase({ html: r.html, at: r.textUpdatedAt });
     if (ref.current) ref.current.innerHTML = cleanHtml(r.html);
-    setDirty(false); save.setError(null);
+    setDirty(false);
+    save.setError(null);
     await onChanged();
   };
   const draft = useAction(async () => {
     const r = await api.post<{ html: string }>(`/blocks/${block.id}/draft`, { instruction });
     if (ref.current) ref.current.innerHTML = r.html;
-    setDirty(true); setInstruction('');
+    setDirty(true);
+    setInstruction('');
   });
   const upload = useAction(async (files: File[]) => {
     await api.upload(`/blocks/${block.id}/files`, files);
@@ -107,7 +133,10 @@ export function BlockEditor({ block, api, editable, staff, principalId, aiEnable
   });
 
   const onKey = (e: React.KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirtyRef.current) void save.run(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      e.preventDefault();
+      if (dirtyRef.current) void save.run();
+    }
   };
   const onPaste = (e: React.ClipboardEvent) => {
     e.preventDefault();
@@ -121,9 +150,31 @@ export function BlockEditor({ block, api, editable, staff, principalId, aiEnable
         <>
           <div className="ws-tools" role="toolbar" aria-label="Format">
             {TOOLS.map((t) => (
-              <button key={t.label} type="button" title={t.title} onMouseDown={(e) => { e.preventDefault(); ref.current?.focus(); t.run(); setDirty(true); }}>{t.label}</button>
+              <button
+                key={t.label}
+                type="button"
+                title={t.title}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  ref.current?.focus();
+                  t.run();
+                  setDirty(true);
+                }}
+              >
+                {t.label}
+              </button>
             ))}
-            <button type="button" title="Rückgängig (Strg+Z)" onMouseDown={(e) => { e.preventDefault(); document.execCommand('undo'); setDirty(current() !== cleanHtml(base.html)); }}>↶</button>
+            <button
+              type="button"
+              title="Rückgängig (Strg+Z)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                document.execCommand('undo');
+                setDirty(current() !== cleanHtml(base.html));
+              }}
+            >
+              ↶
+            </button>
           </div>
           <div
             ref={ref}
@@ -137,40 +188,75 @@ export function BlockEditor({ block, api, editable, staff, principalId, aiEnable
             onInput={() => setDirty(current() !== cleanHtml(base.html))}
             onKeyDown={onKey}
             onPaste={onPaste}
-            onFocus={() => { document.execCommand('defaultParagraphSeparator', false, 'p'); }}
+            onFocus={() => {
+              document.execCommand('defaultParagraphSeparator', false, 'p');
+            }}
           />
         </>
-      ) : <Rendered html={base.html} />}
+      ) : (
+        <Rendered html={base.html} />
+      )}
       <div className="ws-meta">
-        {open && <span className="ws-q" title="Im Text stehen Fragen in eckigen Klammern">Offene Fragen</span>}
-        <span className="muted small">{base.html ? `Zuletzt ${fmtDate(base.at)} · ${block.textUpdatedByName || '–'}` : 'Noch kein Text'}</span>
+        {open && (
+          <span className="ws-q" title="Im Text stehen Fragen in eckigen Klammern">
+            Offene Fragen
+          </span>
+        )}
+        <span className="muted small">
+          {base.html ? `Zuletzt ${fmtDate(base.at)} · ${block.textUpdatedByName || '–'}` : 'Noch kein Text'}
+        </span>
       </div>
       <ErrorNote error={save.error || draft.error || upload.error || removeFile.error} />
       <ConflictHint error={save.error} onReload={reload} />
       {aiEnabled && editable && (
         <div className="copy">
-          <Input value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Claude: z. B. Schreib einen Einleitungstext, 3 Sätze" aria-label="Anweisung an Claude" />
-          <Button busy={draft.busy} disabled={instruction.trim().length < 3} onClick={() => draft.run()}>Entwurf</Button>
+          <Input
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+            placeholder="Claude: z. B. Schreib einen Einleitungstext, 3 Sätze"
+            aria-label="Anweisung an Claude"
+          />
+          <Button busy={draft.busy} disabled={instruction.trim().length < 3} onClick={() => draft.run()}>
+            Entwurf
+          </Button>
         </div>
       )}
       <div className="ws-files">
         {block.files.map((f) => (
           <span key={f.id} className="ws-file">
-            <a href={api.url(`/files/${f.id}`)} target="_blank" rel="noreferrer" title={`${f.createdByName} · ${fmtDate(f.createdAt)}`}>{f.name}</a>
+            <a href={api.url(`/files/${f.id}`)} target="_blank" rel="noreferrer" title={`${f.createdByName} · ${fmtDate(f.createdAt)}`}>
+              {f.name}
+            </a>
             <small>{fmtSize(f.size)}</small>
-            {editable && (staff || f.createdBy === principalId) && <button type="button" aria-label={`${f.name} entfernen`} title="Entfernen" onClick={() => removeFile.run(f.id, f.name)}>×</button>}
+            {editable && (staff || f.createdBy === principalId) && (
+              <button type="button" aria-label={`${f.name} entfernen`} title="Entfernen" onClick={() => removeFile.run(f.id, f.name)}>
+                ×
+              </button>
+            )}
           </span>
         ))}
       </div>
       <div className="row-between">
         <div className="row">
-          {editable && <FileButton accept={ATTACH_ACCEPT} multiple busy={upload.busy} onFiles={(f) => upload.run(f)}>Anhang</FileButton>}
-          <Button variant="ghost" onClick={() => setHistory(true)}>Verlauf</Button>
+          {editable && (
+            <FileButton accept={ATTACH_ACCEPT} multiple busy={upload.busy} onFiles={(f) => upload.run(f)}>
+              Anhang
+            </FileButton>
+          )}
+          <Button variant="ghost" onClick={() => setHistory(true)}>
+            Verlauf
+          </Button>
         </div>
         {editable && (
           <div className="row">
-            {dirty && <Button variant="ghost" onClick={discard}>Verwerfen</Button>}
-            <Button variant="primary" busy={save.busy} disabled={!dirty} onClick={() => save.run()}>Speichern</Button>
+            {dirty && (
+              <Button variant="ghost" onClick={discard}>
+                Verwerfen
+              </Button>
+            )}
+            <Button variant="primary" busy={save.busy} disabled={!dirty} onClick={() => save.run()}>
+              Speichern
+            </Button>
           </div>
         )}
       </div>
@@ -182,14 +268,17 @@ export function BlockEditor({ block, api, editable, staff, principalId, aiEnable
           preview={(d) => <Rendered html={d.html} />}
           canRestore={editable}
           onRestore={async (rid) => {
-            const r = await api.post<{ html: string; textUpdatedAt: string }>(`/blocks/${block.id}/restore/${rid}`, { baseUpdatedAt: base.at });
+            const r = await api.post<{ html: string; textUpdatedAt: string }>(`/blocks/${block.id}/restore/${rid}`, {
+              baseUpdatedAt: base.at
+            });
             setBase({ html: r.html, at: r.textUpdatedAt });
             if (ref.current) ref.current.innerHTML = r.html;
             setDirty(false);
             toast('Fassung wiederhergestellt');
             await onChanged();
           }}
-          onClose={() => setHistory(false)} />
+          onClose={() => setHistory(false)}
+        />
       )}
     </div>
   );

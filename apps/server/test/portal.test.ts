@@ -13,16 +13,39 @@ const KPW = 'kunden-passwort-123';
 
 async function setup() {
   const sent: MailMessage[] = [];
-  t = await testApp([approvals, vspace, notes], { mailTransport: async (_c, m) => { sent.push(m); } });
+  t = await testApp([approvals, vspace, notes], {
+    mailTransport: async (_c, m) => {
+      sent.push(m);
+    }
+  });
   t.user('a@vogele.io', 'admin', 'Admin');
   const a = await t.login('a@vogele.io');
   await a.put('/api/admin/mail', { host: 'smtp.test', port: 587, secure: false, user: '', from: 'ws@vogele.test' });
   const p1 = await project(a, ['approvals', 'vspace', 'notes'], 'Relaunch');
   const p2 = await project(a, ['approvals'], 'Messestand');
   const p3 = await project(a, ['approvals'], 'Fremdes Projekt');
-  const g1 = (await a.post(`/api/projects/${p1.id}/guests`, { label: 'Kunde', name: 'Erika Muster', email: 'erika@kunde.test', permissions: { approvals: 'comment', vspace: 'view', notes: 'view' } })).json.guest;
-  const g2 = (await a.post(`/api/projects/${p2.id}/guests`, { label: 'Kunde', name: 'Erika Muster', email: 'Erika@Kunde.test', permissions: { approvals: 'view' } })).json.guest;
-  await a.post(`/api/projects/${p3.id}/guests`, { label: 'Andere', name: 'Max', email: 'max@andere.test', permissions: { approvals: 'comment' } });
+  const g1 = (
+    await a.post(`/api/projects/${p1.id}/guests`, {
+      label: 'Kunde',
+      name: 'Erika Muster',
+      email: 'erika@kunde.test',
+      permissions: { approvals: 'comment', vspace: 'view', notes: 'view' }
+    })
+  ).json.guest;
+  const g2 = (
+    await a.post(`/api/projects/${p2.id}/guests`, {
+      label: 'Kunde',
+      name: 'Erika Muster',
+      email: 'Erika@Kunde.test',
+      permissions: { approvals: 'view' }
+    })
+  ).json.guest;
+  await a.post(`/api/projects/${p3.id}/guests`, {
+    label: 'Andere',
+    name: 'Max',
+    email: 'max@andere.test',
+    permissions: { approvals: 'comment' }
+  });
   return { a, p1, p2, p3, g1, g2, sent };
 }
 
@@ -30,7 +53,12 @@ async function setup() {
 async function setupClient(url: string) {
   const token = url.split('/kunde/einrichten/')[1];
   expect((await t.client().get(`/api/portal/setup/${token}`)).json.email).toBe('erika@kunde.test');
-  const res = await t.app.inject({ method: 'POST', url: `/api/portal/setup/${token}`, headers: { 'x-vw': '1' }, payload: { password: KPW } });
+  const res = await t.app.inject({
+    method: 'POST',
+    url: `/api/portal/setup/${token}`,
+    headers: { 'x-vw': '1' },
+    payload: { password: KPW }
+  });
   expect(res.statusCode).toBe(200);
   return t.client(cookieOf(res));
 }
@@ -60,11 +88,21 @@ describe('Kundenportal', () => {
     expect((await k.get(`/api/p/${p1.id}/m/approvals/items`)).status).toBe(401);
 
     // Anmeldung mit E-Mail und Passwort über das normale Formular
-    const login = await t.app.inject({ method: 'POST', url: '/api/login', headers: { 'x-vw': '1' }, payload: { email: 'ERIKA@kunde.test', password: KPW } });
+    const login = await t.app.inject({
+      method: 'POST',
+      url: '/api/login',
+      headers: { 'x-vw': '1' },
+      payload: { email: 'ERIKA@kunde.test', password: KPW }
+    });
     expect(login.json()).toEqual({ ok: true, portal: true });
     const k2 = t.client(cookieOf(login));
     expect((await k2.get('/api/me')).json.client.email).toBe('erika@kunde.test');
-    const wrong = await t.app.inject({ method: 'POST', url: '/api/login', headers: { 'x-vw': '1' }, payload: { email: 'erika@kunde.test', password: 'falsch-falsch-1' } });
+    const wrong = await t.app.inject({
+      method: 'POST',
+      url: '/api/login',
+      headers: { 'x-vw': '1' },
+      payload: { email: 'erika@kunde.test', password: 'falsch-falsch-1' }
+    });
     expect(wrong.statusCode).toBe(401);
   });
 
@@ -105,7 +143,9 @@ describe('Kundenportal', () => {
 
     let proj = (await k.get('/api/portal')).json.projects[0];
     expect(proj.lastVisit).toBeNull();
-    expect(proj.items).toEqual([{ moduleId: 'approvals', moduleName: 'Freigaben', label: 'Entwurf wartet auf Ihre Freigabe', count: 1, path: `/${item.id}` }]);
+    expect(proj.items).toEqual([
+      { moduleId: 'approvals', moduleName: 'Freigaben', label: 'Entwurf wartet auf Ihre Freigabe', count: 1, path: `/${item.id}` }
+    ]);
 
     await k.post(`/api/portal/enter/${g1.id}`);
     proj = (await k.get('/api/portal')).json.projects[0];
@@ -118,7 +158,11 @@ describe('Kundenportal', () => {
     await a.post(`/api/p/${p1.id}/m/vspace/decks/${deck.id}/share`, { visible: true });
     await a.post(`/api/p/${p1.id}/m/notes/notes`, { title: 'Intern', body: '<p>x</p>', internal: true });
     proj = (await k.get('/api/portal')).json.projects[0];
-    expect(proj.items.map((x: any) => `${x.count} ${x.label}`)).toEqual(['1 Entwurf wartet auf Ihre Freigabe', '1 neue Entwurfsversion', '1 neue oder geänderte Präsentation']);
+    expect(proj.items.map((x: any) => `${x.count} ${x.label}`)).toEqual([
+      '1 Entwurf wartet auf Ihre Freigabe',
+      '1 neue Entwurfsversion',
+      '1 neue oder geänderte Präsentation'
+    ]);
 
     // E-Mails abschalten
     await k.patch('/api/portal/me', { emailUpdates: false });
@@ -154,7 +198,12 @@ describe('Kundenportal', () => {
     const { a, p1, g1 } = await setup();
     const r = await a.post(`/api/projects/${p1.id}/guests/${g1.id}/portal`, {});
     const own = await setupClient(r.json.setupLink.url);
-    const login = await t.app.inject({ method: 'POST', url: '/api/login', headers: { 'x-vw': '1' }, payload: { email: 'erika@kunde.test', password: KPW } });
+    const login = await t.app.inject({
+      method: 'POST',
+      url: '/api/login',
+      headers: { 'x-vw': '1' },
+      payload: { email: 'erika@kunde.test', password: KPW }
+    });
     const other = t.client(cookieOf(login));
     expect((await other.get('/api/portal')).status).toBe(200);
     expect((await own.post('/api/portal/password', { current: KPW, next: 'ganz-neues-passwort-456' })).status).toBe(200);

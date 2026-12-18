@@ -90,8 +90,30 @@ describe('Verlauf', () => {
 
     const vb = m(P.id, 'vspace');
     const d = (await A.post(`${vb}/decks`, { title: 'Deck alt', clientName: 'K' })).json;
-    const { id, images, viewUrl, createdAt, createdByName, updatedAt, updatedByName, visible, shareUrl, shareExpiresAt, exportUrl, ...data } = d;
-    void id; void images; void viewUrl; void createdAt; void createdByName; void updatedByName; void visible; void shareUrl; void shareExpiresAt; void exportUrl;
+    const {
+      id,
+      images,
+      viewUrl,
+      createdAt,
+      createdByName,
+      updatedAt,
+      updatedByName,
+      visible,
+      shareUrl,
+      shareExpiresAt,
+      exportUrl,
+      ...data
+    } = d;
+    void id;
+    void images;
+    void viewUrl;
+    void createdAt;
+    void createdByName;
+    void updatedByName;
+    void visible;
+    void shareUrl;
+    void shareExpiresAt;
+    void exportUrl;
     await A.put(`${vb}/decks/${d.id}`, { ...data, title: 'Deck neu', baseUpdatedAt: updatedAt });
     const vl = (await A.get(`${vb}/decks/${d.id}/history`)).json;
     expect(vl).toHaveLength(2);

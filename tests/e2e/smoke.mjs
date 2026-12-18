@@ -1,3 +1,4 @@
+/* global document */
 // Durchstich im echten Browser: Server starten, Admin einrichten, Projekt mit allen
 // Modulen anlegen, Kundenzugang öffnen, Freigabe erteilen, Fragebogen öffentlich ausfüllen.
 // Aufruf: npm run build && npm run test:e2e   (Screenshots landen in test-results/)
@@ -17,14 +18,26 @@ const data = mkdtempSync(path.join(tmpdir(), 'vw-e2e-'));
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
 const server = spawn(process.execPath, ['apps/server/dist/server.js'], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: data, ADMIN_EMAIL: 'admin@vogele.test', PUBLIC_URL: BASE, APP_SECRET: 'e2e-geheimnis-mindestens-32-zeichen-lang' },
+  env: {
+    ...process.env,
+    PORT: String(PORT),
+    DATA_DIR: data,
+    ADMIN_EMAIL: 'admin@vogele.test',
+    PUBLIC_URL: BASE,
+    APP_SECRET: 'e2e-geheimnis-mindestens-32-zeichen-lang'
+  },
   stdio: ['ignore', 'pipe', 'inherit']
 });
 let setupLink = null;
 server.stdout.on('data', (b) => {
   for (const line of String(b).split('\n')) {
     if (!line.trim()) continue;
-    try { const j = JSON.parse(line); if (j.link) setupLink = j.link; } catch { /* kein JSON */ }
+    try {
+      const j = JSON.parse(line);
+      if (j.link) setupLink = j.link;
+    } catch {
+      /* kein JSON */
+    }
   }
 });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,7 +51,9 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text()); });
+  page.on('console', (m) => {
+    if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text());
+  });
   page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Zweiter Entwurf' : undefined));
 
   step('Admin richtet Konto ein');
@@ -157,14 +172,22 @@ try {
   step('V-SPACE: Folien aus Bildern');
   // zwei fertig gestaltete 16:9-Folien als PNG erzeugen
   const slidePage = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-  const slidePng = async (title, bg) => { await slidePage.setContent(`<body style="margin:0;background:${bg};color:#fff;font:700 120px sans-serif;display:grid;place-items:center;height:100vh">${title}</body>`); return slidePage.screenshot(); };
-  const slides = [{ name: '01_Moodboard.png', mimeType: 'image/png', buffer: await slidePng('Moodboard', '#2d3f54') }, { name: '02_Logo-Entwurf.png', mimeType: 'image/png', buffer: await slidePng('Logo-Entwurf', '#028183') }];
+  const slidePng = async (title, bg) => {
+    await slidePage.setContent(
+      `<body style="margin:0;background:${bg};color:#fff;font:700 120px sans-serif;display:grid;place-items:center;height:100vh">${title}</body>`
+    );
+    return slidePage.screenshot();
+  };
+  const slides = [
+    { name: '01_Moodboard.png', mimeType: 'image/png', buffer: await slidePng('Moodboard', '#2d3f54') },
+    { name: '02_Logo-Entwurf.png', mimeType: 'image/png', buffer: await slidePng('Logo-Entwurf', '#028183') }
+  ];
   await slidePage.close();
   await page.locator('.vs-drop input[type=file]').setInputFiles(slides);
   await page.getByText('2 Folien hinzugefügt und gespeichert').waitFor();
   await page.getByText('Folien (5)').waitFor();
   await page.locator('.vs-thumb').first().waitFor();
-  if (await page.locator('.vs-thumb').count() !== 2) throw new Error('Bildfolien fehlen in der Liste');
+  if ((await page.locator('.vs-thumb').count()) !== 2) throw new Error('Bildfolien fehlen in der Liste');
   await frame.locator('#nextBtn').waitFor({ state: 'attached' });
   await page.screenshot({ path: `${OUT}/04-vspace-editor.png` });
 
@@ -173,7 +196,7 @@ try {
   await page.getByRole('button', { name: 'Neuer Zugang' }).click();
   await page.getByLabel('Bezeichnung').fill('GTG Marketing');
   const selects = page.locator('.modal select');
-  for (let i = 0; i < await selects.count(); i++) {
+  for (let i = 0; i < (await selects.count()); i++) {
     const opts = await selects.nth(i).locator('option').allTextContents();
     await selects.nth(i).selectOption({ label: opts[opts.length - 1] });
   }
@@ -184,7 +207,9 @@ try {
   step('Kunde öffnet Link, markiert und gibt frei');
   const g = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   g.on('pageerror', (e) => errors.push(String(e)));
-  g.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text()); });
+  g.on('console', (m) => {
+    if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text());
+  });
   await g.goto(guestLink.replace(/^https?:\/\/[^/]+/, BASE));
   await g.getByLabel('Ihr Name').fill('Erika Muster');
   await g.getByRole('button', { name: 'Projekt öffnen' }).click();
@@ -219,9 +244,13 @@ try {
   step('Fragebogen öffentlich ausfüllen');
   const anon = await (await browser.newContext()).newPage();
   anon.on('pageerror', (e) => errors.push(String(e)));
-  anon.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text()); });
+  anon.on('console', (m) => {
+    if (/Content Security Policy|Refused to/.test(m.text())) errors.push('CSP: ' + m.text());
+  });
   await anon.goto(formLink.replace(/^https?:\/\/[^/]+/, BASE));
-  await anon.waitForTimeout(1500); await anon.screenshot({ path: `${OUT}/07-fragebogen-oeffentlich.png`, fullPage: true }); console.log('ANON', anon.url(), formLink);
+  await anon.waitForTimeout(1500);
+  await anon.screenshot({ path: `${OUT}/07-fragebogen-oeffentlich.png`, fullPage: true });
+  console.log('ANON', anon.url(), formLink);
   await anon.getByLabel('Wie heißt Ihr Unternehmen?').fill('GTG');
   await anon.getByRole('radio', { name: 'Option 1' }).check();
   await anon.getByText('Ich bin damit einverstanden').click();
@@ -234,7 +263,9 @@ try {
 
   step('Glocke zeigt Freigabe, Kundentext und Antwort; Klick führt hin');
   const bell = page.locator('.bell-btn');
-  await page.waitForFunction(() => /neu/.test(document.querySelector('.bell-btn')?.getAttribute('aria-label') ?? ''), null, { timeout: 35_000 });
+  await page.waitForFunction(() => /neu/.test(document.querySelector('.bell-btn')?.getAttribute('aria-label') ?? ''), null, {
+    timeout: 35_000
+  });
   await bell.click();
   await page.locator('.bell-item', { hasText: 'wurde freigegeben' }).waitFor();
   await page.locator('.bell-item', { hasText: 'Neue Antwort' }).waitFor();

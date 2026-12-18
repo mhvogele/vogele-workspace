@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import questionnaires from '../src/server';
 import { BUILTIN_TEMPLATES } from '../src/templates';
-import { formInput, isVisible, newQuestion, normalizeQuestions, pagesOf, toCsv, validateAnswers, withDefaults, type Question } from '../src/schema';
+import {
+  formInput,
+  isVisible,
+  newQuestion,
+  normalizeQuestions,
+  pagesOf,
+  toCsv,
+  validateAnswers,
+  withDefaults,
+  type Question
+} from '../src/schema';
 import { project, testApp } from '../../../apps/server/test/helpers';
 import { enableClaude, fakeClaude } from '../../../apps/server/test/fixtures';
 
@@ -15,7 +25,7 @@ const QUESTIONS: Question[] = [
   withDefaults({ id: 'ziel', type: 'single', label: 'Ziel', help: '', required: true, options: ['Leads', 'Marke'] }),
   withDefaults({ id: 'kanal', type: 'multi', label: 'Kanäle', help: '', required: false, options: ['Web', 'Print', 'Social'] }),
   withDefaults({ id: 'note', type: 'scale', label: 'Zufriedenheit', help: '', required: false, options: [] }),
-  withDefaults({ id: 'ok', type: 'yesno', label: 'Newsletter?', help: '', required: false, options: [] }),
+  withDefaults({ id: 'ok', type: 'yesno', label: 'Newsletter?', help: '', required: false, options: [] })
 ];
 
 async function setup() {
@@ -47,7 +57,10 @@ describe('Antworten prüfen', () => {
     t.user('a@vogele.io', 'admin');
     const a = await t.login('a@vogele.io');
     const p = await project(a, ['questionnaires']);
-    const r = await a.post(`${base(p.id)}/forms`, { title: 'X', questions: [{ id: 'q', type: 'single', label: 'Wahl', options: ['nur eine'] }] });
+    const r = await a.post(`${base(p.id)}/forms`, {
+      title: 'X',
+      questions: [{ id: 'q', type: 'single', label: 'Wahl', options: ['nur eine'] }]
+    });
     expect(r.status).toBe(400);
   });
 });
@@ -69,9 +82,17 @@ describe('Fragebögen teilen und beantworten', () => {
 
     const noConsent = await anon.post(`/api/public/m/questionnaires/f/${token}`, { answers: { name: 'GTG', ziel: 'Marke' } });
     expect(noConsent.status).toBe(400);
-    const bot = await anon.post(`/api/public/m/questionnaires/f/${token}`, { answers: { name: 'GTG', ziel: 'Marke' }, consent: true, website: 'spam' });
+    const bot = await anon.post(`/api/public/m/questionnaires/f/${token}`, {
+      answers: { name: 'GTG', ziel: 'Marke' },
+      consent: true,
+      website: 'spam'
+    });
     expect(bot.status).toBe(200); // still verworfen, siehe F-04
-    const sent = await anon.post(`/api/public/m/questionnaires/f/${token}`, { name: 'Erika', answers: { name: 'GTG', ziel: 'Marke', kanal: ['Web'], note: 5 }, consent: true });
+    const sent = await anon.post(`/api/public/m/questionnaires/f/${token}`, {
+      name: 'Erika',
+      answers: { name: 'GTG', ziel: 'Marke', kanal: ['Web'], note: 5 },
+      consent: true
+    });
     expect(sent.status).toBe(200);
     expect(sent.json.thanks).toContain('Vielen Dank');
 
@@ -102,7 +123,9 @@ describe('Fragebögen teilen und beantworten', () => {
     expect((await anon.get(`/api/public/m/questionnaires/f/${token}`)).json).toEqual({ needsPassword: true, title: 'Website-Briefing' });
     expect((await anon.post(`/api/public/m/questionnaires/f/${token}/open`, { password: 'falsch' })).status).toBe(403);
     expect((await anon.post(`/api/public/m/questionnaires/f/${token}/open`, { password: 'kunde123' })).json.title).toBe('Website-Briefing');
-    expect((await anon.post(`/api/public/m/questionnaires/f/${token}`, { answers: { name: 'x', ziel: 'Leads' }, consent: true })).status).toBe(403);
+    expect(
+      (await anon.post(`/api/public/m/questionnaires/f/${token}`, { answers: { name: 'x', ziel: 'Leads' }, consent: true })).status
+    ).toBe(403);
 
     await a.post(`${base(p.id)}/forms/${f.id}/share`, { status: 'open', expiresAt: '2000-01-01T00:00:00.000Z' });
     expect((await anon.get(`/api/public/m/questionnaires/f/${token}`)).status).toBe(410);
@@ -113,7 +136,8 @@ describe('Fragebögen teilen und beantworten', () => {
     const token = (await a.post(`${base(p.id)}/forms/${f.id}/share`, { status: 'open', password: 'kunde123' })).json.link.split('/f/')[1];
     const anon = t.client();
     const codes: number[] = [];
-    for (let i = 0; i < 40; i++) codes.push((await anon.post(`/api/public/m/questionnaires/f/${token}/open`, { password: 'falsch' + i })).status);
+    for (let i = 0; i < 40; i++)
+      codes.push((await anon.post(`/api/public/m/questionnaires/f/${token}/open`, { password: 'falsch' + i })).status);
     expect(codes).toContain(403);
     expect(codes.at(-1)).toBe(429);
   });
@@ -134,7 +158,9 @@ describe('Fragebögen teilen und beantworten', () => {
     const list = (await viewer.get(`${base(p.id)}/forms`)).json;
     expect(list).toHaveLength(1);
     expect(list[0].link).toBeUndefined();
-    expect((await viewer.post(`${base(p.id)}/forms/${f.id}/answer`, { answers: { name: 'x', ziel: 'Leads' }, consent: true })).status).toBe(403);
+    expect((await viewer.post(`${base(p.id)}/forms/${f.id}/answer`, { answers: { name: 'x', ziel: 'Leads' }, consent: true })).status).toBe(
+      403
+    );
     expect((await viewer.get(`${base(p.id)}/forms/${f.id}/responses`)).status).toBe(403);
     const commenter = (await t.guest(a, p.id, { questionnaires: 'comment' })).c;
     const r = await commenter.post(`${base(p.id)}/forms/${f.id}/answer`, { answers: { name: 'x', ziel: 'Leads' }, consent: true });
@@ -167,7 +193,13 @@ describe('Fragebögen teilen und beantworten', () => {
 
   it('Claude entwirft Fragen mit eigenen Kennungen', async () => {
     t = await testApp([questionnaires], {
-      aiFactory: fakeClaude({ parsed: () => ({ title: 'Briefing', intro: 'Hallo', questions: [{ type: 'text', label: 'Was?', help: '', required: true, options: [] }] }) })
+      aiFactory: fakeClaude({
+        parsed: () => ({
+          title: 'Briefing',
+          intro: 'Hallo',
+          questions: [{ type: 'text', label: 'Was?', help: '', required: true, options: [] }]
+        })
+      })
     });
     t.user('a@vogele.io', 'admin');
     const a = await t.login('a@vogele.io');
@@ -192,7 +224,12 @@ describe('Fragebögen teilen und beantworten', () => {
     const bot = await anon.post(url, { answers, consent: true, website: 'http://spam.example' });
     expect(bot.status).toBe(200);
     expect((await a.get(`${base(p.id)}/forms/${f.id}/responses`)).json).toHaveLength(0);
-    const ok = await anon.raw('POST', url, { answers, consent: true }, { 'x-forwarded-for': '198.51.100.23', 'user-agent': 'Testbrowser/1.0' });
+    const ok = await anon.raw(
+      'POST',
+      url,
+      { answers, consent: true },
+      { 'x-forwarded-for': '198.51.100.23', 'user-agent': 'Testbrowser/1.0' }
+    );
     expect(ok.status).toBe(200);
     const rows = JSON.stringify(t.core.db.prepare('SELECT * FROM m_questionnaires_responses').all());
     expect(rows).not.toContain('198.51.100.23');
@@ -207,17 +244,40 @@ describe('Fragebögen teilen und beantworten', () => {
 const RICH: Question[] = [
   withDefaults({ id: 'art', type: 'single', label: 'Art des Projekts', required: true, options: ['Website', 'Print'], allowOther: true }),
   withDefaults({ id: 'p2', type: 'page', label: 'Website', showIf: { questionId: 'art', anyOf: ['Website'] } }),
-  withDefaults({ id: 'seiten', type: 'number', label: 'Wie viele Seiten?', required: true, min: 1, max: 500, showIf: { questionId: 'art', anyOf: ['Website'] } }),
+  withDefaults({
+    id: 'seiten',
+    type: 'number',
+    label: 'Wie viele Seiten?',
+    required: true,
+    min: 1,
+    max: 500,
+    showIf: { questionId: 'art', anyOf: ['Website'] }
+  }),
   withDefaults({ id: 'cms', type: 'dropdown', label: 'CMS', options: ['WordPress', 'TYPO3', 'keins'] }),
   withDefaults({ id: 'ziele', type: 'ranking', label: 'Ziele sortieren', options: ['Leads', 'Marke', 'Recruiting'] }),
-  withDefaults({ id: 'bewert', type: 'matrix', label: 'Aktuelle Website', required: true, rows: ['Design', 'Inhalte'], options: ['schlecht', 'mittel', 'gut'] }),
+  withDefaults({
+    id: 'bewert',
+    type: 'matrix',
+    label: 'Aktuelle Website',
+    required: true,
+    rows: ['Design', 'Inhalte'],
+    options: ['schlecht', 'mittel', 'gut']
+  }),
   withDefaults({ id: 'skala', type: 'scale', label: 'Dringlichkeit', min: 0, max: 10 }),
   withDefaults({ id: 'nps', type: 'nps', label: 'Weiterempfehlung' })
 ];
 
 describe('Neue Fragetypen, Seiten und Bedingungen', () => {
   it('prüft Matrix, Rangfolge, Zahl, Auswahlliste, NPS und „Sonstiges“', () => {
-    const good = { art: 'Website', seiten: '12', cms: 'TYPO3', ziele: ['Marke', 'Leads', 'Recruiting'], bewert: { Design: 'gut', Inhalte: 'mittel' }, skala: 0, nps: 10 };
+    const good = {
+      art: 'Website',
+      seiten: '12',
+      cms: 'TYPO3',
+      ziele: ['Marke', 'Leads', 'Recruiting'],
+      bewert: { Design: 'gut', Inhalte: 'mittel' },
+      skala: 0,
+      nps: 10
+    };
     expect(validateAnswers(RICH, good)).toEqual({ ok: true, answers: { ...good, seiten: 12 } });
     const bad = (patch: Record<string, unknown>) => validateAnswers(RICH, { ...good, ...patch }).ok;
     expect(bad({ seiten: '0' })).toBe(false);
@@ -258,18 +318,42 @@ describe('Neue Fragetypen, Seiten und Bedingungen', () => {
     expect(r.success).toBe(false);
     expect(formInput.safeParse({ title: 'x', questions: RICH }).success).toBe(true);
     // Matrix ohne Zeilen und Skala über 10 sind ungültig
-    expect(formInput.safeParse({ title: 'x', questions: [withDefaults({ id: 'm', type: 'matrix', label: 'M', options: ['a', 'b'] })] }).success).toBe(false);
-    expect(formInput.safeParse({ title: 'x', questions: [withDefaults({ id: 's', type: 'scale', label: 'S', min: 1, max: 20 })] }).success).toBe(false);
+    expect(
+      formInput.safeParse({ title: 'x', questions: [withDefaults({ id: 'm', type: 'matrix', label: 'M', options: ['a', 'b'] })] }).success
+    ).toBe(false);
+    expect(
+      formInput.safeParse({ title: 'x', questions: [withDefaults({ id: 's', type: 'scale', label: 'S', min: 1, max: 20 })] }).success
+    ).toBe(false);
   });
 
   it('neue Fragen aus dem Baukasten sind sofort gültig', () => {
-    const types = ['page', 'heading', 'text', 'textarea', 'number', 'email', 'date', 'yesno', 'single', 'dropdown', 'multi', 'scale', 'nps', 'matrix', 'ranking'] as const;
+    const types = [
+      'page',
+      'heading',
+      'text',
+      'textarea',
+      'number',
+      'email',
+      'date',
+      'yesno',
+      'single',
+      'dropdown',
+      'multi',
+      'scale',
+      'nps',
+      'matrix',
+      'ranking'
+    ] as const;
     const qs = types.map((tp, i) => newQuestion(`q${i}`, tp));
     expect(formInput.safeParse({ title: 'Alle Typen', questions: qs }).success).toBe(true);
   });
 
   it('ältere Fragen ohne neue Felder werden ergänzt', () => {
-    const old = normalizeQuestions([{ id: 'a', type: 'single', label: 'Alt', help: '', required: true, options: ['x', 'y'] }, null, { foo: 1 }]);
+    const old = normalizeQuestions([
+      { id: 'a', type: 'single', label: 'Alt', help: '', required: true, options: ['x', 'y'] },
+      null,
+      { foo: 1 }
+    ]);
     expect(old).toHaveLength(1);
     expect(old[0]).toMatchObject({ rows: [], allowOther: false, min: null, showIf: null });
     expect(validateAnswers(old, { a: 'x' }).ok).toBe(true);
@@ -280,13 +364,40 @@ describe('Neue Fragetypen, Seiten und Bedingungen', () => {
     t.user('a@vogele.io', 'admin');
     const a = await t.login('a@vogele.io');
     const p = await project(a, ['questionnaires']);
-    const f = (await a.post(`${base(p.id)}/forms`, { title: 'Relaunch', intro: '<p>Hallo <b>Team</b></p><script>alert(1)</script><img src=x onerror=alert(1)>', questions: RICH })).json;
+    const f = (
+      await a.post(`${base(p.id)}/forms`, {
+        title: 'Relaunch',
+        intro: '<p>Hallo <b>Team</b></p><script>alert(1)</script><img src=x onerror=alert(1)>',
+        questions: RICH
+      })
+    ).json;
     expect(f.intro).toBe('<p>Hallo <b>Team</b></p>');
     const token = (await a.post(`${base(p.id)}/forms/${f.id}/share`, { status: 'open' })).json.link.split('/f/')[1];
     const anon = t.client();
     const send = (answers: Record<string, unknown>) => anon.post(`/api/public/m/questionnaires/f/${token}`, { answers });
-    expect((await send({ art: 'Website', seiten: 10, ziele: ['Leads', 'Marke', 'Recruiting'], bewert: { Design: 'gut', Inhalte: 'gut' }, nps: 10, skala: 4 })).status).toBe(200);
-    expect((await send({ art: 'Print', ziele: ['Marke', 'Leads', 'Recruiting'], bewert: { Design: 'schlecht', Inhalte: 'gut' }, nps: 3, skala: 8 })).status).toBe(200);
+    expect(
+      (
+        await send({
+          art: 'Website',
+          seiten: 10,
+          ziele: ['Leads', 'Marke', 'Recruiting'],
+          bewert: { Design: 'gut', Inhalte: 'gut' },
+          nps: 10,
+          skala: 4
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await send({
+          art: 'Print',
+          ziele: ['Marke', 'Leads', 'Recruiting'],
+          bewert: { Design: 'schlecht', Inhalte: 'gut' },
+          nps: 3,
+          skala: 8
+        })
+      ).status
+    ).toBe(200);
     expect((await send({ art: 'Messe', bewert: { Design: 'mittel', Inhalte: 'gut' }, nps: 9 })).status).toBe(200);
     const sum = (await a.get(`${base(p.id)}/forms/${f.id}/summary`)).json;
     const q = (id: string) => sum.questions.find((x: any) => x.id === id);
@@ -339,4 +450,3 @@ describe('Neue Fragetypen, Seiten und Bedingungen', () => {
     expect((await g.get(`${base(p1.id)}/templates`)).status).toBe(403);
   });
 });
-

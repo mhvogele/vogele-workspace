@@ -10,8 +10,16 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-export interface TeamMember { key: string; name: string; role: string; email: string; photo: string }
+/** Ansprechpartner aus dem Framework (mit Foto). */
+export interface TeamMember {
+  key: string;
+  name: string;
+  role: string;
+  email: string;
+  photo: string;
+}
 
+/** Die eingefrorene Framework-Kopie: HTML vor und nach CONFIG, Dateien, Team, Version. */
 export interface Framework {
   version: string;
   commit: string;
@@ -28,6 +36,7 @@ export interface Framework {
 const START = 'const CONFIG = {';
 const END = '\n};\n</script>';
 
+/** Teilt das Framework-HTML in den Teil vor dem CONFIG-Block, den Block selbst und den Rest. */
 export function splitConfig(html: string): { before: string; config: string; after: string } {
   const i = html.indexOf(START);
   if (i < 0) throw new Error('V-SPACE: CONFIG-Block nicht gefunden');
@@ -36,6 +45,7 @@ export function splitConfig(html: string): { before: string; config: string; aft
   return { before: html.slice(0, i), config: html.slice(i, j + 3), after: html.slice(j + 3) };
 }
 
+/** Lädt die Framework-Kopie und prüft die Prüfsumme. Weicht sie ab, startet das Modul nicht. */
 export function loadFramework(assetsDir: string): Framework {
   const dir = path.join(assetsDir, 'framework');
   const meta = JSON.parse(readFileSync(path.join(assetsDir, 'FRAMEWORK.json'), 'utf8'));
@@ -44,7 +54,9 @@ export function loadFramework(assetsDir: string): Framework {
   const html = readFileSync(path.join(dir, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
   const sum = createHash('sha256').update(html).digest('hex');
   if (sum !== meta.indexSha256) {
-    throw new Error('V-SPACE: Das Framework wurde verändert (Prüfsumme passt nicht). Bitte nur über „npm run vspace:update“ aktualisieren.');
+    throw new Error(
+      'V-SPACE: Das Framework wurde verändert (Prüfsumme passt nicht). Bitte nur über „npm run vspace:update“ aktualisieren.'
+    );
   }
   const { before, after } = splitConfig(html);
   const files = new Map<string, string>();
@@ -75,7 +87,14 @@ export function parseTeam(html: string): TeamMember[] {
 }
 
 const TYPES: Record<string, string> = {
-  '.mp3': 'audio/mpeg', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
-  '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8'
+  '.mp3': 'audio/mpeg',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8'
 };
+/** MIME-Typ zu einer Dateiendung im Framework. */
 export const contentType = (p: string) => TYPES[path.extname(p).toLowerCase()] ?? 'application/octet-stream';

@@ -11,8 +11,16 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import {
-  HttpError, type Handler, type Level, type ModuleRequest, type ModuleRouter, type PublicHandler, type PublicRouter,
-  type RouteOptions, type UploadedFile, type UploadHandler
+  HttpError,
+  type Handler,
+  type Level,
+  type ModuleRequest,
+  type ModuleRouter,
+  type PublicHandler,
+  type PublicRouter,
+  type RouteOptions,
+  type UploadedFile,
+  type UploadHandler
 } from '@vw/sdk/server';
 import { allows } from '@vw/sdk/shared';
 import { get } from '../db';
@@ -20,10 +28,12 @@ import type { Core, LoadedModule } from './core';
 import { clientIp, parse, sendResult, userAgent } from './http';
 import { RateLimiter } from './security';
 
+/** Ob ein Modul im Projekt eingeschaltet ist. */
 export function moduleEnabled(core: Core, projectId: string, moduleId: string) {
   return !!get(core.db, 'SELECT 1 FROM project_modules WHERE project_id = ? AND module_id = ?', projectId, moduleId);
 }
 
+/** Hängt die Routen aller Module unter /api/p/:projectId/m/<modul> und /api/public/m/<modul> ein, mit Rechteprüfung, Validierung und Upload-Grenzen. */
 export function mountModules(app: FastifyInstance, core: Core) {
   for (const m of core.modules.values()) {
     mountProtected(app, core, m);
@@ -44,18 +54,25 @@ function mountProtected(app: FastifyInstance, core: Core, m: LoadedModule) {
     const level = core.auth.level(req.principal, projectId, m.def.id, m.def.guestLevels);
     if (level === 'none') throw new HttpError(403, 'Kein Zugriff auf dieses Modul.', 'forbidden');
     if (!allows(level, need)) throw new HttpError(403, 'Dafür fehlt die Berechtigung.', 'forbidden');
-    if (project.archived && need !== 'view' && need !== 'manage') throw new HttpError(409, 'Das Projekt ist archiviert und kann nicht mehr bearbeitet werden.');
+    if (project.archived && need !== 'view' && need !== 'manage')
+      throw new HttpError(409, 'Das Projekt ist archiviert und kann nicht mehr bearbeitet werden.');
     return {
-      projectId, principal: req.principal, level,
-      params, query: (req.query ?? {}) as Record<string, string>, body: req.body,
-      ip: clientIp(req), userAgent: userAgent(req)
+      projectId,
+      principal: req.principal,
+      level,
+      params,
+      query: (req.query ?? {}) as Record<string, string>,
+      body: req.body,
+      ip: clientIp(req),
+      userAgent: userAgent(req)
     };
   };
 
-  const add = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') =>
-    (path: string, opts: RouteOptions<z.ZodTypeAny | undefined>, h: Handler) => {
+  const add =
+    (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') => (path: string, opts: RouteOptions<z.ZodTypeAny | undefined>, h: Handler) => {
       app.route({
-        method, url: base + path,
+        method,
+        url: base + path,
         handler: async (req, reply) => {
           const mr = guard(req, opts.level);
           if (opts.body) mr.body = parse(opts.body, req.body);
@@ -65,7 +82,11 @@ function mountProtected(app: FastifyInstance, core: Core, m: LoadedModule) {
     };
 
   const router: ModuleRouter = {
-    get: add('GET'), delete: add('DELETE'), post: add('POST') as any, put: add('PUT') as any, patch: add('PATCH') as any,
+    get: add('GET'),
+    delete: add('DELETE'),
+    post: add('POST') as any,
+    put: add('PUT') as any,
+    patch: add('PATCH') as any,
     upload(path: string, opts: { level: Level; accept?: string[]; maxFileMb?: number; maxFiles?: number }, h: UploadHandler) {
       app.post(base + path, async (req, reply) => {
         const mr = guard(req, opts.level);
@@ -77,9 +98,12 @@ function mountProtected(app: FastifyInstance, core: Core, m: LoadedModule) {
         // Gesamtgrenze je Anfrage: nie mehr als die Server-Grenze plus etwas Luft im Speicher
         const maxTotal = Math.max(maxMb, core.config.maxUploadMb) * 1024 * 1024 * 1.2;
         let total = 0;
-        if (uploadBytesInFlight > MAX_UPLOAD_BYTES_IN_FLIGHT) throw new HttpError(503, 'Gerade laufen viele Uploads gleichzeitig. Bitte gleich noch einmal versuchen.', 'busy');
+        if (uploadBytesInFlight > MAX_UPLOAD_BYTES_IN_FLIGHT)
+          throw new HttpError(503, 'Gerade laufen viele Uploads gleichzeitig. Bitte gleich noch einmal versuchen.', 'busy');
         try {
-          for await (const part of req.parts({ limits: { fileSize: maxMb * 1024 * 1024, files: maxFiles, fields: 30, fieldSize: 100_000 } })) {
+          for await (const part of req.parts({
+            limits: { fileSize: maxMb * 1024 * 1024, files: maxFiles, fields: 30, fieldSize: 100_000 }
+          })) {
             if (part.type === 'file') {
               // Typ vor dem Einlesen prüfen
               if (opts.accept?.length && !opts.accept.some((a) => matchMime(a, part.mimetype))) {
@@ -90,12 +114,14 @@ function mountProtected(app: FastifyInstance, core: Core, m: LoadedModule) {
               try {
                 data = await part.toBuffer();
               } catch (e) {
-                if ((e as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw new HttpError(413, `${part.filename} ist zu groß (höchstens ${maxMb} MB).`, 'too_large');
+                if ((e as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE')
+                  throw new HttpError(413, `${part.filename} ist zu groß (höchstens ${maxMb} MB).`, 'too_large');
                 throw e;
               }
               total += data.length;
               uploadBytesInFlight += data.length;
-              if (total > maxTotal) throw new HttpError(413, `Zu viele Daten auf einmal (höchstens ${core.config.maxUploadMb} MB je Upload).`, 'too_large');
+              if (total > maxTotal)
+                throw new HttpError(413, `Zu viele Daten auf einmal (höchstens ${core.config.maxUploadMb} MB je Upload).`, 'too_large');
               files.push({ field: part.fieldname, name: part.filename, mime: part.mimetype, data });
             } else {
               fields[part.fieldname] = String(part.value ?? '');
@@ -105,7 +131,8 @@ function mountProtected(app: FastifyInstance, core: Core, m: LoadedModule) {
           const code = (e as { code?: string }).code;
           if (code === 'FST_FILES_LIMIT') throw new HttpError(413, `Zu viele Dateien auf einmal (höchstens ${maxFiles}).`, 'too_large');
           if (code === 'FST_REQ_FILE_TOO_LARGE') throw new HttpError(413, `Eine Datei ist zu groß (höchstens ${maxMb} MB).`, 'too_large');
-          if (code === 'FST_PARTS_LIMIT' || code === 'FST_FIELDS_LIMIT') throw new HttpError(413, 'Zu viele Angaben im Upload.', 'too_large');
+          if (code === 'FST_PARTS_LIMIT' || code === 'FST_FIELDS_LIMIT')
+            throw new HttpError(413, 'Zu viele Angaben im Upload.', 'too_large');
           uploadBytesInFlight -= total;
           throw e;
         }
@@ -133,8 +160,11 @@ function mountPublic(app: FastifyInstance, core: Core, m: LoadedModule) {
   const base = `/api/public/m/${m.def.id}`;
   const publicLimiter = new RateLimiter(PUBLIC_POST_LIMIT, 10 * 60_000);
   const toReq = (req: FastifyRequest) => ({
-    params: req.params as Record<string, string>, query: (req.query ?? {}) as Record<string, string>, body: req.body,
-    ip: clientIp(req), userAgent: userAgent(req)
+    params: req.params as Record<string, string>,
+    query: (req.query ?? {}) as Record<string, string>,
+    body: req.body,
+    ip: clientIp(req),
+    userAgent: userAgent(req)
   });
   const router: PublicRouter = {
     get(path: string, h: PublicHandler) {
@@ -155,6 +185,7 @@ function mountPublic(app: FastifyInstance, core: Core, m: LoadedModule) {
   m.def.publicRoutes(router, m.ctx);
 }
 
+/** Prüft einen MIME-Typ gegen ein Muster wie `image/*`. */
 export function matchMime(pattern: string, mime: string) {
   if (pattern.endsWith('/*')) return mime.startsWith(pattern.slice(0, -1));
   return pattern === mime;

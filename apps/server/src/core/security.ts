@@ -16,6 +16,7 @@ export function hashPassword(password: string): string {
 /** Fester Vergleichs-Hash, damit unbekannte Konten genauso lange brauchen wie falsche Passwörter. */
 let dummyHash: string | null = null;
 
+/** Prüft ein Passwort gegen den gespeicherten scrypt-Hash in konstanter Zeit. */
 export function verifyPassword(password: string, stored: string | null | undefined): boolean {
   if (!stored) {
     dummyHash ??= hashPassword('kein-konto-vorhanden');
@@ -42,6 +43,7 @@ export const newToken = (bytes = 32) => randomBytes(bytes).toString('base64url')
 /** In der Datenbank liegen Tokens nur als SHA-256-Hash. */
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
+/** SHA-256 als Hex-Text. */
 export const sha256 = (data: Buffer | Uint8Array) => createHash('sha256').update(data).digest('hex');
 
 /** AES-256-GCM mit Schlüssel aus APP_SECRET. Ergebnis: `v1.<iv>.<tag>.<daten>` */
@@ -53,6 +55,7 @@ export function encryptSecret(plain: string, appSecret: string): string {
   return ['v1', iv.toString('base64url'), c.getAuthTag().toString('base64url'), data.toString('base64url')].join('.');
 }
 
+/** Entschlüsselt ein mit encryptSecret verschlüsseltes Geheimnis (AES-256-GCM mit APP_SECRET). */
 export function decryptSecret(box: string, appSecret: string): string {
   const [v, iv, tag, data] = box.split('.');
   if (v !== 'v1') throw new Error('Unbekanntes Format');
@@ -74,7 +77,11 @@ export class RateLimiter {
    * @param windowMs Zeitfenster
    * @param maxKeys Obergrenze gemerkter Schlüssel (schützt den Speicher bei vielen erfundenen Schlüsseln)
    */
-  constructor(private max: number, private windowMs: number, private maxKeys = 20_000) {}
+  constructor(
+    private max: number,
+    private windowMs: number,
+    private maxKeys = 20_000
+  ) {}
   /** Lange Schlüssel (z. B. erfundene E-Mails) nur als Prüfsumme merken */
   private k(key: string) {
     return key.length > 200 ? createHash('sha256').update(key).digest('base64url') : key;

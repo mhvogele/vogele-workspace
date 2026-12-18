@@ -14,21 +14,34 @@ export function fakeClaude(opts: { text?: string; parsed?: (params: any) => unkn
       messages: {
         create: async (params: any) => {
           opts.calls?.push({ kind: 'chat', params });
-          return { content: [{ type: 'text', text: opts.text ?? 'Antwort von Claude' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 }, model: params.model };
+          return {
+            content: [{ type: 'text', text: opts.text ?? 'Antwort von Claude' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 10, output_tokens: 5 },
+            model: params.model
+          };
         }
       }
     },
     messages: {
       parse: async (params: any) => {
         opts.calls?.push({ kind: 'json', params });
-        return { parsed_output: opts.parsed?.(params) ?? {}, stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 }, model: params.model };
+        return {
+          parsed_output: opts.parsed?.(params) ?? {},
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 10, output_tokens: 5 },
+          model: params.model
+        };
       }
     }
   });
 }
 
 /** Claude im Workspace (Admin) und im Projekt einschalten */
-export async function enableClaude(admin: { put: (u: string, b?: unknown) => Promise<any>; patch: (u: string, b?: unknown) => Promise<any> }, projectId: string) {
+export async function enableClaude(
+  admin: { put: (u: string, b?: unknown) => Promise<any>; patch: (u: string, b?: unknown) => Promise<any> },
+  projectId: string
+) {
   const s = await admin.put('/api/admin/settings', { aiEnabled: true, aiKey: 'sk-ant-test-0000' });
   if (s.status !== 200) throw new Error(s.body);
   const p = await admin.patch(`/api/projects/${projectId}`, { aiEnabled: true });

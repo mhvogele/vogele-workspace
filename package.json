@@ -24,9 +24,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node tests/e2e/smoke.mjs",
-    "check": "npm run typecheck && npm test",
+    "check": "npm run typecheck && npm run lint && npm test",
     "vspace:update": "node scripts/vspace-update.mjs",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,css}\" \"modules/*/{src,test}/**/*.{ts,tsx,css}\" \"packages/**/*.{ts,tsx,css}\" \"tests/**/*.mjs\" \"scripts/**/*.mjs\"",
+    "format:check": "prettier --check \"apps/**/*.{ts,tsx,css}\" \"modules/*/{src,test}/**/*.{ts,tsx,css}\" \"packages/**/*.{ts,tsx,css}\" \"tests/**/*.mjs\" \"scripts/**/*.mjs\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
@@ -42,6 +45,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.20.8",
@@ -50,10 +54,16 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.7.0",
     "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-jsdoc": "^65.8.7",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
     "jsdom": "^31.3.0",
+    "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
     "vite": "^6.4.6",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   }
 }

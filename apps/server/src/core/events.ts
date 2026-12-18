@@ -5,6 +5,7 @@
  */
 import type { EventBus } from '@vw/sdk/server';
 
+/** Einfacher Ereignis-Bus zwischen Kern und Modulen (im selben Prozess). */
 export class Events implements EventBus {
   private handlers = new Map<string, ((p: Record<string, unknown>) => void)[]>();
   constructor(private log: (msg: string, extra?: object) => void = () => {}) {}

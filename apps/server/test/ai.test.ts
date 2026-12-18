@@ -55,10 +55,19 @@ describe('Claude im Workspace', () => {
   });
 
   it('C-07: Ablehnung oder unlesbare Antwort gibt eine verständliche Meldung, nichts wird gespeichert', async () => {
-    t = await testApp([notes], { aiFactory: () => ({
-      beta: { messages: { create: async () => { throw new SyntaxError('Unexpected token < in JSON'); } } },
-      messages: { parse: async () => ({ parsed_output: null, stop_reason: 'refusal', usage: { input_tokens: 1, output_tokens: 0 } }) }
-    }) as any });
+    t = await testApp([notes], {
+      aiFactory: () =>
+        ({
+          beta: {
+            messages: {
+              create: async () => {
+                throw new SyntaxError('Unexpected token < in JSON');
+              }
+            }
+          },
+          messages: { parse: async () => ({ parsed_output: null, stop_reason: 'refusal', usage: { input_tokens: 1, output_tokens: 0 } }) }
+        }) as any
+    });
     t.user('a@vogele.io', 'admin');
     const a = await t.login('a@vogele.io');
     const p = await project(a, ['notes']);
@@ -86,4 +95,3 @@ describe('Claude im Workspace', () => {
     expect(everything).not.toContain('Vertrauliche Anweisung');
   });
 });
-

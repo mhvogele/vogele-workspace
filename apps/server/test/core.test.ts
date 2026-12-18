@@ -10,7 +10,12 @@ afterEach(async () => t?.cleanup());
 
 /** Kleines Testmodul, um die Modul-Laufzeit zu prüfen */
 const echo = defineServerModule({
-  id: 'echo', name: 'Echo', version: '1.0.0', description: 'Test', icon: 'x', guestLevels: ['view', 'comment'],
+  id: 'echo',
+  name: 'Echo',
+  version: '1.0.0',
+  description: 'Test',
+  icon: 'x',
+  guestLevels: ['view', 'comment'],
   migrations: [{ id: '001', sql: 'CREATE TABLE m_echo_items (id TEXT PRIMARY KEY, project_id TEXT, text TEXT)' }],
   routes(r, ctx) {
     r.get('/items', { level: 'view' }, (req) => ctx.db.all('SELECT * FROM m_echo_items WHERE project_id = ?', req.projectId));
@@ -20,7 +25,15 @@ const echo = defineServerModule({
     });
     r.post('/admin-only', { level: 'manage' }, () => ({ ok: true }));
     r.get('/steal', { level: 'view' }, () => ctx.db.all('SELECT * FROM users'));
-    r.upload('/file', { level: 'comment', accept: ['image/*'] }, (req, files) => ctx.files.save({ projectId: req.projectId, name: files[0].name, mime: files[0].mime, data: files[0].data, createdBy: req.principal.id }));
+    r.upload('/file', { level: 'comment', accept: ['image/*'] }, (req, files) =>
+      ctx.files.save({
+        projectId: req.projectId,
+        name: files[0].name,
+        mime: files[0].mime,
+        data: files[0].data,
+        createdBy: req.principal.id
+      })
+    );
   },
   publicRoutes(r) {
     r.get('/hello/:name', (req) => ({ hello: req.params.name }));
@@ -48,7 +61,9 @@ describe('Sicherheit', () => {
     expect(() => assertOwnTables("INSERT INTO m_notes_a VALUES ('from users')", 'm_notes_')).not.toThrow();
     expect(() => assertOwnTables('CREATE INDEX i ON projects(id)', 'm_notes_')).toThrow();
     expect(() => assertOwnTables('CREATE TABLE m_notes_a (p TEXT REFERENCES projects(id))', 'm_notes_')).toThrow();
-    expect(() => assertOwnTables('INSERT INTO m_notes_a (a) VALUES (1) ON CONFLICT(a) DO UPDATE SET a = excluded.a', 'm_notes_')).not.toThrow();
+    expect(() =>
+      assertOwnTables('INSERT INTO m_notes_a (a) VALUES (1) ON CONFLICT(a) DO UPDATE SET a = excluded.a', 'm_notes_')
+    ).not.toThrow();
   });
   it('lehnt Module ab, deren Migrationen fremde Tabellen anfassen', async () => {
     const bad = defineServerModule({ ...echo, id: 'bad', migrations: [{ id: '1', sql: 'DROP TABLE users' }] });
@@ -218,7 +233,11 @@ describe('Kundenzugänge', () => {
     t.user('a@v.test');
     const a = await t.login('a@v.test');
     const p = await project(a, ['echo']);
-    const created = await a.post(`/api/projects/${p.id}/guests`, { label: 'Mit PW', permissions: { echo: 'view' }, password: 'kunden-passwort' });
+    const created = await a.post(`/api/projects/${p.id}/guests`, {
+      label: 'Mit PW',
+      permissions: { echo: 'view' },
+      password: 'kunden-passwort'
+    });
     const token = created.json.link.split('/g/')[1];
     const anon = t.client();
     expect((await anon.get(`/api/guest/${token}`)).json.needsPassword).toBe(true);
@@ -262,7 +281,9 @@ describe('Dateien, Protokoll, öffentliche Routen', () => {
     const a = await t.login('a@v.test');
     const b = await t.login('b@v.test');
     const p = await project(a, ['echo']);
-    expect((await a.upload(`/api/p/${p.id}/m/echo/file`, [{ name: 'x.pdf', mime: 'application/pdf', data: Buffer.from('x') }])).status).toBe(415);
+    expect(
+      (await a.upload(`/api/p/${p.id}/m/echo/file`, [{ name: 'x.pdf', mime: 'application/pdf', data: Buffer.from('x') }])).status
+    ).toBe(415);
     const up = await a.upload(`/api/p/${p.id}/m/echo/file`, [{ name: '../../böse.png', mime: 'image/png', data: Buffer.from('bild') }]);
     expect(up.json.name).toBe('böse.png');
     expect(up.json.sha256).toHaveLength(64);
@@ -301,7 +322,10 @@ describe('Migrationen', () => {
     t = await testApp([echo]);
     const { dir, config } = t;
     await t.app.close();
-    const v2 = defineServerModule({ ...echo, migrations: [...echo.migrations, { id: '002', sql: 'ALTER TABLE m_echo_items ADD COLUMN extra TEXT' }] });
+    const v2 = defineServerModule({
+      ...echo,
+      migrations: [...echo.migrations, { id: '002', sql: 'ALTER TABLE m_echo_items ADD COLUMN extra TEXT' }]
+    });
     const { buildApp } = await import('../src/app');
     const second = await buildApp(config, [v2]);
     expect(second.core.migrated).toEqual(['echo/002']);

@@ -12,6 +12,7 @@ import { Account } from './pages/Account';
 import { PublicPage } from './pages/PublicPage';
 import { Portal } from './pages/Portal';
 
+/** Wurzel der Oberfläche: Sitzung, Dialoge und Routen. */
 export function App() {
   return (
     <SessionProvider>

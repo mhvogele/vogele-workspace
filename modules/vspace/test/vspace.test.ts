@@ -49,7 +49,9 @@ describe('Framework bleibt unverändert', () => {
       // Eine echte Änderung fällt weiter auf
       writeFileSync(path.join(dir, 'framework', 'index.html'), FW_HTML.replace('</body>', '<!-- x --></body>'));
       expect(() => loadFramework(dir)).toThrow(/Prüfsumme/);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('liest das Team aus dem Framework', () => {
@@ -74,8 +76,9 @@ describe('Framework bleibt unverändert', () => {
   });
 
   it('lässt nur die erlaubte Auszeichnung durch', () => {
-    expect(cleanText(`<b>fett</b> <em class='l'>x</em> <span class="lt">y</span><br> <img src=x onerror=alert(1)> <span style="x">z</span>`))
-      .toBe(`<b>fett</b> <em class='l'>x</em> <span class='lt'>y</span><br> &lt;img src=x onerror=alert(1)&gt; <span>z</span>`);
+    expect(
+      cleanText(`<b>fett</b> <em class='l'>x</em> <span class="lt">y</span><br> <img src=x onerror=alert(1)> <span style="x">z</span>`)
+    ).toBe(`<b>fett</b> <em class='l'>x</em> <span class='lt'>y</span><br> &lt;img src=x onerror=alert(1)&gt; <span>z</span>`);
   });
 
   it('CRC32 stimmt (ZIP)', () => {
@@ -147,7 +150,10 @@ describe('V-SPACE im Workspace', () => {
 
   it('Bildfolien: hochgeladene PNGs werden ganze Folien, im CONFIG, in der Auslieferung und im Export', async () => {
     const { a, p, d } = await setup();
-    const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+    const PNG = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082',
+      'hex'
+    );
     const up = await a.upload(`${base(p.id)}/decks/${d.id}/images`, [{ name: '02_Moodboard-final.png', mime: 'image/png', data: PNG }]);
     expect(up.status).toBe(200);
     const src = up.json[0].path;
@@ -161,8 +167,12 @@ describe('V-SPACE im Workspace', () => {
     expect(cfg.stations[2]).toMatchObject({ type: 'image', src, title: 'Moodboard final' });
     expect((await a.get(`${d.viewUrl}${src}`)).headers['content-type']).toBe('image/png');
     // unbekannte Bilder und Pfad-Tricks werden abgelehnt
-    expect((await a.put(`${base(p.id)}/decks/${d.id}`, { ...saved.json, stations: [w, { ...slide, src: 'img/gibtsnicht.png' }, o] })).status).toBe(400);
-    expect((await a.put(`${base(p.id)}/decks/${d.id}`, { ...saved.json, stations: [w, { ...slide, src: '../config.php' }, o] })).status).toBe(400);
+    expect(
+      (await a.put(`${base(p.id)}/decks/${d.id}`, { ...saved.json, stations: [w, { ...slide, src: 'img/gibtsnicht.png' }, o] })).status
+    ).toBe(400);
+    expect(
+      (await a.put(`${base(p.id)}/decks/${d.id}`, { ...saved.json, stations: [w, { ...slide, src: '../config.php' }, o] })).status
+    ).toBe(400);
     // verwendetes Bild bleibt geschützt und kommt in den Export
     expect((await a.del(`${base(p.id)}/decks/${d.id}/images/${saved.json.images[0].id}`)).status).toBe(400);
     const names = listZip((await a.get(`${base(p.id)}/decks/${d.id}/export.zip`)).raw);
@@ -198,7 +208,15 @@ describe('V-SPACE im Workspace', () => {
         parsed: () => ({
           welcome: { headline: 'Willkommen', text: 'Schön, dass Sie da sind.' },
           slides: [
-            { layout: 'text', title: 'Ziel', kicker: 'Ziel', headline: 'Was wir wollen', lead: 'Kurz:', body: ['<b>Klarheit</b>'], formula: '' },
+            {
+              layout: 'text',
+              title: 'Ziel',
+              kicker: 'Ziel',
+              headline: 'Was wir wollen',
+              lead: 'Kurz:',
+              body: ['<b>Klarheit</b>'],
+              formula: ''
+            },
             { layout: 'split', title: 'Bild', kicker: 'Bild', headline: 'Ein Bild', lead: '', body: ['Text'], formula: 'A = B' }
           ],
           outro: { headline: 'Danke', text: 'Bis bald.' }
@@ -225,7 +243,15 @@ describe('V-SPACE Angriffe und Kopien', () => {
     const share = (await a.post(`${base(p.id)}/decks/${d.id}/share`, { link: 'create' })).json.shareUrl as string;
     const pub = new URL(share).pathname;
     const anon = t.client();
-    for (const trick of ['../../../../package.json', '..%2f..%2f..%2fpackage.json', '%2e%2e/%2e%2e/FRAMEWORK.json', 'img/../../src/server.ts', '/etc/passwd', 'img/%00.jpg', '....//....//package.json']) {
+    for (const trick of [
+      '../../../../package.json',
+      '..%2f..%2f..%2fpackage.json',
+      '%2e%2e/%2e%2e/FRAMEWORK.json',
+      'img/../../src/server.ts',
+      '/etc/passwd',
+      'img/%00.jpg',
+      '....//....//package.json'
+    ]) {
       for (const url of [`${base(p.id)}/decks/${d.id}/view/${trick}`, `${pub}${trick}`]) {
         const r = url.startsWith('/api/public') ? await anon.get(url) : await a.get(url);
         expect([400, 404], url).toContain(r.status);
@@ -237,7 +263,9 @@ describe('V-SPACE Angriffe und Kopien', () => {
 
   it('Angriff: HTML mit Bild-Dateityp wird beim Hochladen abgelehnt', async () => {
     const { a, p, d } = await setup();
-    const r = await a.upload(`${base(p.id)}/decks/${d.id}/images`, [{ name: 'evil.png', mime: 'image/png', data: Buffer.from('<html><script>alert(1)</script>') }]);
+    const r = await a.upload(`${base(p.id)}/decks/${d.id}/images`, [
+      { name: 'evil.png', mime: 'image/png', data: Buffer.from('<html><script>alert(1)</script>') }
+    ]);
     expect(r.status).toBe(400);
     expect(r.json.error).toMatch(/kein gültiges Bild/);
     expect((await a.get(`${base(p.id)}/decks/${d.id}`)).json.images).toHaveLength(0);
@@ -250,7 +278,8 @@ describe('V-SPACE Angriffe und Kopien', () => {
     const orig = (await a.get(`${base(p.id)}/decks/${d.id}`)).json;
     expect(copy.images).toHaveLength(1);
     expect(copy.images[0].id).not.toBe(orig.images[0].id);
-    const fileOf = (iid: string) => (t.core.db.prepare('SELECT file_id FROM m_vspace_images WHERE id = ?').get(iid) as { file_id: string }).file_id;
+    const fileOf = (iid: string) =>
+      (t.core.db.prepare('SELECT file_id FROM m_vspace_images WHERE id = ?').get(iid) as { file_id: string }).file_id;
     expect(fileOf(copy.images[0].id)).not.toBe(fileOf(orig.images[0].id));
     expect((await a.del(`${base(p.id)}/decks/${copy.id}`)).status).toBe(200);
     expect((await a.get(orig.images[0].url)).status).toBe(200);

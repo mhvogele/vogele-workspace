@@ -33,12 +33,22 @@ describe('Website: Sitemap', () => {
 
   it('Seiten und Blöcke anlegen, Reihenfolge, Unterseiten, Bereich Legal', async () => {
     const { a, home, ops } = await setup();
-    const r1 = await ops(a, [{ op: 'page.add', parentId: home.id, title: 'Leistungen' }, { op: 'page.add', parentId: null, title: 'Kontakt' }]);
+    const r1 = await ops(a, [
+      { op: 'page.add', parentId: home.id, title: 'Leistungen' },
+      { op: 'page.add', parentId: null, title: 'Kontakt' }
+    ]);
     expect(r1.status).toBe(200);
     const [leist, kontakt] = r1.json.created;
-    const r2 = await ops(a, [{ op: 'page.add', parentId: null, title: 'Über uns', index: 0 }, { op: 'page.add', parentId: leist, title: 'Beratung' },
-      { op: 'page.add', parentId: null, section: 'footer', title: 'Impressum' }, { op: 'block.add', pageId: leist, label: 'Hero', color: '#004c94' }]);
-    const tops = r2.json.pages.filter((x: any) => !x.parentId && x.section === 'main' && !x.home).sort((x: any, y: any) => x.position - y.position).map((x: any) => x.title);
+    const r2 = await ops(a, [
+      { op: 'page.add', parentId: null, title: 'Über uns', index: 0 },
+      { op: 'page.add', parentId: leist, title: 'Beratung' },
+      { op: 'page.add', parentId: null, section: 'footer', title: 'Impressum' },
+      { op: 'block.add', pageId: leist, label: 'Hero', color: '#004c94' }
+    ]);
+    const tops = r2.json.pages
+      .filter((x: any) => !x.parentId && x.section === 'main' && !x.home)
+      .sort((x: any, y: any) => x.position - y.position)
+      .map((x: any) => x.title);
     expect(tops).toEqual(['Über uns', 'Leistungen', 'Kontakt']);
     expect(r2.json.pages.find((x: any) => x.title === 'Beratung').parentId).toBe(leist);
     expect(r2.json.pages.find((x: any) => x.title === 'Impressum').section).toBe('footer');
@@ -62,12 +72,20 @@ describe('Website: Sitemap', () => {
     expect((await ops(a, [{ op: 'page.delete', id: home.id }])).status).toBe(400);
     // In einen anderen Bereich: Unterseiten wandern mit
     const moved = await ops(a, [{ op: 'page.move', id: x, parentId: null, section: 'footer' }]);
-    expect(moved.json.pages.filter((p: any) => p.section === 'footer').map((p: any) => p.title).sort()).toEqual(['Enkel', 'Kind', 'X']);
+    expect(
+      moved.json.pages
+        .filter((p: any) => p.section === 'footer')
+        .map((p: any) => p.title)
+        .sort()
+    ).toEqual(['Enkel', 'Kind', 'X']);
   });
 
   it('Ungültige Operationen ändern nichts (alles oder nichts)', async () => {
     const { a, home, ops, p } = await setup();
-    const r = await ops(a, [{ op: 'page.add', parentId: home.id, title: 'Gut' }, { op: 'page.delete', id: 'gibtsnicht' }]);
+    const r = await ops(a, [
+      { op: 'page.add', parentId: home.id, title: 'Gut' },
+      { op: 'page.delete', id: 'gibtsnicht' }
+    ]);
     expect(r.status).toBe(404);
     expect((await a.get(`${base(p.id)}/site`)).json.pages).toHaveLength(1);
   });
@@ -76,8 +94,13 @@ describe('Website: Sitemap', () => {
     const { a, home, ops, p } = await setup();
     const [x] = (await ops(a, [{ op: 'page.add', parentId: home.id, title: 'X' }])).json.created;
     const g = (await t.guest(a, p.id, { website: 'edit' })).c;
-    for (const o of [{ op: 'page.add', parentId: null, title: 'Neu' }, { op: 'page.move', id: x, parentId: null, section: 'footer' },
-      { op: 'page.delete', id: x }, { op: 'page.update', id: x, title: 'Umbenannt' }, { op: 'bg', type: 'light' }]) {
+    for (const o of [
+      { op: 'page.add', parentId: null, title: 'Neu' },
+      { op: 'page.move', id: x, parentId: null, section: 'footer' },
+      { op: 'page.delete', id: x },
+      { op: 'page.update', id: x, title: 'Umbenannt' },
+      { op: 'bg', type: 'light' }
+    ]) {
       expect((await ops(g, [o])).status).toBe(403);
     }
     expect((await g.get(`${base(p.id)}/trash`)).status).toBe(403);
@@ -134,7 +157,12 @@ describe('Website: Sitemap', () => {
 
   it('G-06: Änderungen an verschiedenen Blöcken derselben Seite bleiben beide erhalten', async () => {
     const { a, home, ops, p } = await setup();
-    const [b1, b2] = (await ops(a, [{ op: 'block.add', pageId: home.id, label: 'Eins' }, { op: 'block.add', pageId: home.id, label: 'Zwei' }])).json.created;
+    const [b1, b2] = (
+      await ops(a, [
+        { op: 'block.add', pageId: home.id, label: 'Eins' },
+        { op: 'block.add', pageId: home.id, label: 'Zwei' }
+      ])
+    ).json.created;
     const s = (await a.get(`${base(p.id)}/site`)).json;
     const g = (await t.guest(a, p.id, { website: 'edit' })).c;
     const st = (id: string) => s.blocks.find((b: any) => b.id === id).textUpdatedAt;
@@ -146,11 +174,19 @@ describe('Website: Sitemap', () => {
 
   it('G-07: Seite verschieben oder Block umbenennen, während der Kunde schreibt: Text landet an der Seite am neuen Ort', async () => {
     const { a, home, ops, p } = await setup();
-    const [x, y] = (await ops(a, [{ op: 'page.add', parentId: home.id, title: 'X' }, { op: 'page.add', parentId: home.id, title: 'Y' }])).json.created;
+    const [x, y] = (
+      await ops(a, [
+        { op: 'page.add', parentId: home.id, title: 'X' },
+        { op: 'page.add', parentId: home.id, title: 'Y' }
+      ])
+    ).json.created;
     const [bid] = (await ops(a, [{ op: 'block.add', pageId: x, label: 'Text' }])).json.created;
     const stand = (await a.get(`${base(p.id)}/blocks/${bid}`)).json.textUpdatedAt;
     // VOGELE räumt um, während der Kunde tippt
-    await ops(a, [{ op: 'page.move', id: x, parentId: y, section: 'main' }, { op: 'block.update', id: bid, label: 'Einleitung', color: '#028183' }]);
+    await ops(a, [
+      { op: 'page.move', id: x, parentId: y, section: 'main' },
+      { op: 'block.update', id: bid, label: 'Einleitung', color: '#028183' }
+    ]);
     const g = (await t.guest(a, p.id, { website: 'edit' })).c;
     expect((await g.put(`${base(p.id)}/blocks/${bid}/text`, { html: '<p>Neu</p>', baseUpdatedAt: stand })).status).toBe(200);
     const s = (await a.get(`${base(p.id)}/site`)).json;
@@ -192,7 +228,12 @@ describe('Website: Sitemap', () => {
 
   it('Einzelnen Block löschen und wiederherstellen', async () => {
     const { a, home, ops, p } = await setup();
-    const [b1, b2] = (await ops(a, [{ op: 'block.add', pageId: home.id, label: 'A' }, { op: 'block.add', pageId: home.id, label: 'B' }])).json.created;
+    const [b1, b2] = (
+      await ops(a, [
+        { op: 'block.add', pageId: home.id, label: 'A' },
+        { op: 'block.add', pageId: home.id, label: 'B' }
+      ])
+    ).json.created;
     await ops(a, [{ op: 'block.delete', id: b1 }]);
     expect((await a.get(`${base(p.id)}/trash`)).json.blocks.map((b: any) => b.label)).toEqual(['A']);
     const back = await ops(a, [{ op: 'block.restore', id: b1 }]);
@@ -224,8 +265,15 @@ describe('Website: Sitemap', () => {
 
   it('X-05: Export Markdown, Word und Druckansicht enthalten nur Texte dieses Projekts', async () => {
     const { a, home, ops, p } = await setup();
-    const [bid] = (await ops(a, [{ op: 'block.add', pageId: home.id, label: 'Hero' }, { op: 'page.add', parentId: null, section: 'footer', title: 'Impressum' }])).json.created;
-    await a.put(`${base(p.id)}/blocks/${bid}/text`, { html: '<h6>Kicker</h6><h2>Hallo Welt</h2><p>Text mit <strong>fett</strong></p><ul><li>eins</li></ul>' });
+    const [bid] = (
+      await ops(a, [
+        { op: 'block.add', pageId: home.id, label: 'Hero' },
+        { op: 'page.add', parentId: null, section: 'footer', title: 'Impressum' }
+      ])
+    ).json.created;
+    await a.put(`${base(p.id)}/blocks/${bid}/text`, {
+      html: '<h6>Kicker</h6><h2>Hallo Welt</h2><p>Text mit <strong>fett</strong></p><ul><li>eins</li></ul>'
+    });
     const other = await project(a, ['website'], 'Anderes');
     const o = (await a.get(`${base(other.id)}/site`)).json;
     const [ob] = (await a.post(`${base(other.id)}/ops`, { ops: [{ op: 'block.add', pageId: o.pages[0].id }] })).json.created;
@@ -251,8 +299,19 @@ describe('Website: Sitemap', () => {
 
   it('X-06: Neues Projekt aus Blaupause übernimmt nur die Struktur', async () => {
     const { a, home, ops, p } = await setup();
-    const [x] = (await ops(a, [{ op: 'page.add', parentId: home.id, title: 'Leistungen' }, { op: 'page.update', id: home.id, color: '#2d3f54' }])).json.created;
-    const [bid] = (await ops(a, [{ op: 'block.add', pageId: x, label: 'Hero', color: '#1dbd8e' }, { op: 'page.add', parentId: x, title: 'Unter' }, { op: 'bg', type: 'light', cards: 'dark' }])).json.created;
+    const [x] = (
+      await ops(a, [
+        { op: 'page.add', parentId: home.id, title: 'Leistungen' },
+        { op: 'page.update', id: home.id, color: '#2d3f54' }
+      ])
+    ).json.created;
+    const [bid] = (
+      await ops(a, [
+        { op: 'block.add', pageId: x, label: 'Hero', color: '#1dbd8e' },
+        { op: 'page.add', parentId: x, title: 'Unter' },
+        { op: 'bg', type: 'light', cards: 'dark' }
+      ])
+    ).json.created;
     await a.put(`${base(p.id)}/blocks/${bid}/text`, { html: '<p>Kundentext</p>' });
     await a.upload(`${base(p.id)}/blocks/${bid}/files`, [{ name: 'a.png', mime: 'image/png', data: PNG }]);
 
@@ -312,7 +371,13 @@ describe('Website: Sitemap', () => {
 
 describe('Website: HTML-Helfer', () => {
   it('cleanHtml bleibt bei bösartig langen Eingaben schnell (kein quadratischer Aufwand)', () => {
-    for (const evil of ['<a '.repeat(140_000), '<a '.repeat(140_000) + '>', '<p title="'.repeat(40_000) + '>', `<p ${'x'.repeat(400_000)}`, '<ul ' + 'class='.repeat(60_000) + '>']) {
+    for (const evil of [
+      '<a '.repeat(140_000),
+      '<a '.repeat(140_000) + '>',
+      '<p title="'.repeat(40_000) + '>',
+      `<p ${'x'.repeat(400_000)}`,
+      '<ul ' + 'class='.repeat(60_000) + '>'
+    ]) {
       const start = performance.now();
       const out = cleanHtml(evil);
       expect(performance.now() - start).toBeLessThan(500);

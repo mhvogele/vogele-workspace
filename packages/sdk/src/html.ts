@@ -13,7 +13,22 @@ const INLINE = new Set(['strong', 'b', 'em', 'i', 'u', 'br']);
 /** Einzige erlaubte Attribute: Checkliste (ul class="todo") und erledigter Punkt (li class="done") */
 const KEEP_CLASS: Record<string, string> = { ul: 'todo', li: 'done' };
 /** Diese Tags werden mitsamt Inhalt entfernt */
-const DROP_WITH_CONTENT = new Set(['script', 'style', 'iframe', 'object', 'embed', 'template', 'noscript', 'svg', 'math', 'textarea', 'select', 'head', 'title', 'xml']);
+const DROP_WITH_CONTENT = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'template',
+  'noscript',
+  'svg',
+  'math',
+  'textarea',
+  'select',
+  'head',
+  'title',
+  'xml'
+]);
 /** Diese Tags werden zu Absätzen */
 const AS_PARAGRAPH = new Set(['div', 'h1', 'h4', 'h5', 'blockquote', 'section', 'article', 'header', 'footer']);
 const VOID = new Set(['br']);
@@ -35,8 +50,9 @@ function quotedEnd(input: string, from: number, nextGt: number): number {
   let quote = '';
   for (let k = from; k < stop; k++) {
     const c = input[k];
-    if (quote) { if (c === quote) quote = ''; }
-    else if (c === '"' || c === "'") quote = c;
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
     else if (c === '>') return k;
   }
   return nextGt;
@@ -59,16 +75,37 @@ function* tokenize(input: string): Generator<{ tok: string; name?: string }> {
       i = end;
       continue;
     }
-    const until = (marker: string, from: number) => { const k = input.indexOf(marker, from); return k < 0 ? len : k + marker.length; };
-    if (input.startsWith('<!--', i)) { const e = until('-->', i + 4); yield { tok: input.slice(i, e) }; i = e; continue; }
-    if (input.startsWith('<![CDATA[', i)) { const e = until(']]>', i + 9); yield { tok: input.slice(i, e) }; i = e; continue; }
-    if (input.startsWith('<!', i) || input.startsWith('<?', i)) { const g = nextGt(i); const e = g < 0 ? len : g + 1; yield { tok: input.slice(i, e) }; i = e; continue; }
+    const until = (marker: string, from: number) => {
+      const k = input.indexOf(marker, from);
+      return k < 0 ? len : k + marker.length;
+    };
+    if (input.startsWith('<!--', i)) {
+      const e = until('-->', i + 4);
+      yield { tok: input.slice(i, e) };
+      i = e;
+      continue;
+    }
+    if (input.startsWith('<![CDATA[', i)) {
+      const e = until(']]>', i + 9);
+      yield { tok: input.slice(i, e) };
+      i = e;
+      continue;
+    }
+    if (input.startsWith('<!', i) || input.startsWith('<?', i)) {
+      const g = nextGt(i);
+      const e = g < 0 ? len : g + 1;
+      yield { tok: input.slice(i, e) };
+      i = e;
+      continue;
+    }
     TAG_START.lastIndex = i;
     const m = TAG_START.exec(input);
     const g = m ? nextGt(i) : -1;
     if (m && g >= 0) {
       const e = quotedEnd(input, TAG_START.lastIndex, g);
-      yield { tok: input.slice(i, e + 1), name: m[1] }; i = e + 1; continue;
+      yield { tok: input.slice(i, e + 1), name: m[1] };
+      i = e + 1;
+      continue;
     }
     yield { tok: '<' };
     i++;
@@ -88,7 +125,10 @@ function escapeText(s: string): string {
     else if (c === '&') {
       ENTITY.lastIndex = i;
       const m = ENTITY.exec(s);
-      if (m) { out += m[0]; i += m[0].length - 1; } else out += '&amp;';
+      if (m) {
+        out += m[0];
+        i += m[0].length - 1;
+      } else out += '&amp;';
     } else out += c;
   }
   return out;
@@ -112,18 +152,31 @@ export function cleanHtml(input: string, opts: { inline?: boolean } = {}): strin
       continue;
     }
     if (tok.startsWith('<!') || tok.startsWith('<?')) continue;
-    if (!name) { out.push(escapeText(tok)); continue; }
+    if (!name) {
+      out.push(escapeText(tok));
+      continue;
+    }
     const closing = tok.startsWith('</');
-    if (DROP_WITH_CONTENT.has(name)) { if (!closing && !tok.endsWith('/>')) drop = name; continue; }
+    if (DROP_WITH_CONTENT.has(name)) {
+      if (!closing && !tok.endsWith('/>')) drop = name;
+      continue;
+    }
     const tag = AS_PARAGRAPH.has(name) ? 'p' : name;
     if (!ALLOWED.has(tag)) continue;
-    if (VOID.has(tag)) { if (!closing) out.push('<br>'); continue; }
+    if (VOID.has(tag)) {
+      if (!closing) out.push('<br>');
+      continue;
+    }
     if (!closing) {
       // Absätze und Überschriften schachteln nicht: offenen Block vorher schließen
       if (/^(p|h2|h3|h6)$/.test(tag)) closeBlocks(out, stack);
       stack.push(tag);
       const cls = KEEP_CLASS[tag];
-      out.push(cls && tok.length < 2000 && new RegExp(`\\bclass\\s*=\\s*["']?[^"'>]*\\b${cls}\\b`, 'i').test(tok) ? `<${tag} class="${cls}">` : `<${tag}>`);
+      out.push(
+        cls && tok.length < 2000 && new RegExp(`\\bclass\\s*=\\s*["']?[^"'>]*\\b${cls}\\b`, 'i').test(tok)
+          ? `<${tag} class="${cls}">`
+          : `<${tag}>`
+      );
     } else {
       const at = stack.lastIndexOf(tag);
       if (at < 0) continue;
@@ -131,7 +184,10 @@ export function cleanHtml(input: string, opts: { inline?: boolean } = {}): strin
     }
   }
   while (stack.length) out.push(`</${stack.pop()}>`);
-  return out.join('').replace(/<(p|h2|h3|h6|strong|b|em|i|u|li|ul|ol)(?: class="[a-z]+")?><\/\1>/g, '').trim();
+  return out
+    .join('')
+    .replace(/<(p|h2|h3|h6|strong|b|em|i|u|li|ul|ol)(?: class="[a-z]+")?><\/\1>/g, '')
+    .trim();
 }
 
 function closeBlocks(out: string[], stack: string[]) {
@@ -141,6 +197,7 @@ function closeBlocks(out: string[], stack: string[]) {
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', shy: '' };
+/** Wandelt HTML-Entitäten (&amp;, &#228; …) in Zeichen um. */
 export function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z][a-z0-9]*);/gi, (all, e: string) => {
     if (e[0] === '#') {
@@ -153,24 +210,40 @@ export function decodeEntities(s: string): string {
 
 /** Nur der Text, ohne Auszeichnungen (für Suche, Vorschau, Claude) */
 export function textOf(html: string): string {
-  return decodeEntities(html.replace(/<br>/g, '\n').replace(/<\/(p|h2|h3|h6|li)>/g, '\n').replace(/<[^>]+>/g, '')).replace(/\n{3,}/g, '\n\n').trim();
+  return decodeEntities(
+    html
+      .replace(/<br>/g, '\n')
+      .replace(/<\/(p|h2|h3|h6|li)>/g, '\n')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /** Offene Fragen stehen im Text in eckigen Klammern, z. B. [Zahl bestätigen] */
 export const hasOpenQuestion = (html: string) => /\[[^\]\n]+\]/.test(textOf(html));
 
-
 /** Inline-Variante: Blöcke werden zu Zeilenumbrüchen, nur fett/kursiv/unterstrichen bleibt */
 function cleanInline(input: string): string {
-  const flat = cleanHtml(input).replace(/<\/(p|h2|h3|h6|li)>/g, '<br>').replace(/<(p|h2|h3|h6|li|ul|ol)(?: class="[a-z]+")?>|<\/(ul|ol)>/g, '');
-  return flat.replace(/<\/?([a-z0-9]+)[^>]*>/g, (t, n: string) => (INLINE.has(n) ? t : '')).replace(/(<br>)+$/, '').trim();
+  const flat = cleanHtml(input)
+    .replace(/<\/(p|h2|h3|h6|li)>/g, '<br>')
+    .replace(/<(p|h2|h3|h6|li|ul|ol)(?: class="[a-z]+")?>|<\/(ul|ol)>/g, '');
+  return flat
+    .replace(/<\/?([a-z0-9]+)[^>]*>/g, (t, n: string) => (INLINE.has(n) ? t : ''))
+    .replace(/(<br>)+$/, '')
+    .trim();
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Reiner Text (z. B. alte Beschreibungen) in Absätze */
 export function plainToHtml(text: string): string {
-  return text.split(/\n/).map((l) => l.trim()).filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('');
+  return text
+    .split(/\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => `<p>${esc(l)}</p>`)
+    .join('');
 }
 
 /** Sieht der Wert schon wie Editor-HTML aus? */
@@ -184,23 +257,39 @@ export const toHtml = (s: string) => (isHtml(s) ? cleanHtml(s) : plainToHtml(s))
  * Unterstützt # Überschriften, **fett**, *kursiv*, - Listen, - [ ] / - [x] Checklisten.
  */
 export function mdToHtml(md: string): string {
-  const inline = (s: string) => esc(s)
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)');
+  const inline = (s: string) =>
+    esc(s)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*(.+?)\*/g, '<em>$1</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)');
   const out: string[] = [];
   let list: '' | 'ul' | 'todo' = '';
-  const close = () => { if (list) out.push('</ul>'); list = ''; };
+  const close = () => {
+    if (list) out.push('</ul>');
+    list = '';
+  };
   for (const line of md.split('\n')) {
     const h = line.match(/^(#{1,3})\s+(.*)$/);
     const todo = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/);
     const li = line.match(/^\s*[-*]\s+(.*)$/);
     if (todo) {
-      if (list !== 'todo') { close(); out.push('<ul class="todo">'); list = 'todo'; }
+      if (list !== 'todo') {
+        close();
+        out.push('<ul class="todo">');
+        list = 'todo';
+      }
       out.push(todo[1] === ' ' ? `<li>${inline(todo[2])}</li>` : `<li class="done">${inline(todo[2])}</li>`);
       continue;
     }
-    if (li) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(li[1])}</li>`); continue; }
+    if (li) {
+      if (list !== 'ul') {
+        close();
+        out.push('<ul>');
+        list = 'ul';
+      }
+      out.push(`<li>${inline(li[1])}</li>`);
+      continue;
+    }
     close();
     if (h) out.push(h[1].length === 1 ? `<h2>${inline(h[2])}</h2>` : `<h3>${inline(h[2])}</h3>`);
     else if (line.trim()) out.push(`<p>${inline(line)}</p>`);

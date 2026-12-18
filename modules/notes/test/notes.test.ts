@@ -53,9 +53,12 @@ describe('Notizen', () => {
     t.user('a@vogele.io', 'admin');
     const a = await t.login('a@vogele.io');
     const p = await project(a, ['notes']);
-    const body = '<h2>Ziel</h2><p onclick="x()">Text<script>alert(1)</script></p><ol><li>eins</li></ol><ul class="todo"><li class="done">erledigt</li><li>offen</li></ul><img src=x onerror=alert(1)>';
+    const body =
+      '<h2>Ziel</h2><p onclick="x()">Text<script>alert(1)</script></p><ol><li>eins</li></ol><ul class="todo"><li class="done">erledigt</li><li>offen</li></ul><img src=x onerror=alert(1)>';
     const n = await a.post(`${base(p.id)}/notes`, { title: 'Liste', body });
-    expect(n.json.body).toBe('<h2>Ziel</h2><p>Text</p><ol><li>eins</li></ol><ul class="todo"><li class="done">erledigt</li><li>offen</li></ul>');
+    expect(n.json.body).toBe(
+      '<h2>Ziel</h2><p>Text</p><ol><li>eins</li></ol><ul class="todo"><li class="done">erledigt</li><li>offen</li></ul>'
+    );
   });
 
   it('alte Markdown-Notizen kommen als HTML an und bleiben nach dem Speichern HTML', async () => {
@@ -65,9 +68,13 @@ describe('Notizen', () => {
     const p = await project(a, ['notes']);
     const n = (await a.post(`${base(p.id)}/notes`, { title: 'Alt', body: 'x' })).json;
     // So lagen Notizen vor der Umstellung in der Datenbank
-    t.core.db.prepare(`UPDATE m_notes_notes SET body = ?, format = 'md' WHERE id = ?`).run('# Ziel\n\n**fett** und *kursiv*\n- eins\n- [x] fertig\n- [ ] offen', n.id);
+    t.core.db
+      .prepare(`UPDATE m_notes_notes SET body = ?, format = 'md' WHERE id = ?`)
+      .run('# Ziel\n\n**fett** und *kursiv*\n- eins\n- [x] fertig\n- [ ] offen', n.id);
     const old = (await a.get(`${base(p.id)}/notes/${n.id}`)).json;
-    expect(old.body).toBe('<h2>Ziel</h2><p><strong>fett</strong> und <em>kursiv</em></p><ul><li>eins</li></ul><ul class="todo"><li class="done">fertig</li><li>offen</li></ul>');
+    expect(old.body).toBe(
+      '<h2>Ziel</h2><p><strong>fett</strong> und <em>kursiv</em></p><ul><li>eins</li></ul><ul class="todo"><li class="done">fertig</li><li>offen</li></ul>'
+    );
     const pinned = (await a.put(`${base(p.id)}/notes/${n.id}`, { pinned: true, baseUpdatedAt: old.updatedAt })).json;
     expect(pinned.body).toBe(old.body);
     const saved = (await a.put(`${base(p.id)}/notes/${n.id}`, { body: old.body, baseUpdatedAt: pinned.updatedAt })).json;

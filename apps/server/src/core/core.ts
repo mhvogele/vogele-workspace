@@ -19,11 +19,13 @@ import { Mailer, smtpTransport, type MailTransport } from './mail';
 import { Notifier } from './notify';
 import { Clients, guestPrincipal } from './portal';
 
+/** Ein geladenes Modul mit Definition und eigenem Kontext. */
 export interface LoadedModule {
   def: ServerModule;
   ctx: ModuleContext;
 }
 
+/** Der Kern: Datenbank, Dienste und Module an einer Stelle. Module sehen davon nur ihren ModuleContext. */
 export class Core {
   readonly db: Db;
   readonly dbFile: string;
@@ -42,7 +44,11 @@ export class Core {
   /** Migrationen, die bei diesem Start gelaufen sind (für Protokoll und Anzeige) */
   readonly migrated: string[] = [];
 
-  constructor(readonly config: Config, moduleDefs: ServerModule[], opts: { aiFactory?: ClientFactory; dbFile?: string; mailTransport?: MailTransport } = {}) {
+  constructor(
+    readonly config: Config,
+    moduleDefs: ServerModule[],
+    opts: { aiFactory?: ClientFactory; dbFile?: string; mailTransport?: MailTransport } = {}
+  ) {
     this.dbFile = opts.dbFile ?? path.join(config.dataDir, 'workspace.sqlite');
     this.db = openDb(this.dbFile);
     let backedUp = false;
@@ -62,14 +68,23 @@ export class Core {
     this.files = new FileStore(this.db, config.dataDir);
     this.settings = new Settings(this.db, config.appSecret);
     this.ai = new AiGateway(this.db, this.settings, config.anthropicApiKey, opts.aiFactory ?? defaultFactory, (projectId, kind, usage) =>
-      this.audit.write({ projectId, principal: null, moduleId: 'assistant', action: `claude.${kind}`, detail: usage }));
+      this.audit.write({ projectId, principal: null, moduleId: 'assistant', action: `claude.${kind}`, detail: usage })
+    );
 
     this.mailer = new Mailer(this.settings, config.smtp, opts.mailTransport ?? smtpTransport);
     this.clients = new Clients(this.db, config.publicUrl);
-    this.notifier = new Notifier(this.db, this.mailer, config.publicUrl, (m, e) => this.log(m, e), (projectId, moduleId) => {
-      const caps = this.modules.get(moduleId)?.def.guestLevels ?? [];
-      return this.clients.mailRecipients(projectId).filter((r) => this.auth.level(guestPrincipal(r.guest), projectId, moduleId, caps) !== 'none');
-    });
+    this.notifier = new Notifier(
+      this.db,
+      this.mailer,
+      config.publicUrl,
+      (m, e) => this.log(m, e),
+      (projectId, moduleId) => {
+        const caps = this.modules.get(moduleId)?.def.guestLevels ?? [];
+        return this.clients
+          .mailRecipients(projectId)
+          .filter((r) => this.auth.level(guestPrincipal(r.guest), projectId, moduleId, caps) !== 'none');
+      }
+    );
 
     const seen = new Set<string>();
     for (const def of moduleDefs) {
@@ -84,7 +99,10 @@ export class Core {
         moduleId: def.id,
         db: mdb,
         files: this.files.forModule(def.id),
-        audit: { log: (req, action, detail) => this.audit.write({ projectId: req.projectId, principal: req.principal, moduleId: def.id, action, detail }) },
+        audit: {
+          log: (req, action, detail) =>
+            this.audit.write({ projectId: req.projectId, principal: req.principal, moduleId: def.id, action, detail })
+        },
         events: {
           emit: (event, payload) => this.events.emit(`${def.id}.${event}`, payload),
           on: (event, handler) => this.events.on(event, handler)
@@ -98,9 +116,15 @@ export class Core {
             return on ? this.auth.level(principal, projectId, def.id, def.guestLevels) : 'none';
           },
           projects: (principal) => {
-            const rows = this.db.prepare(`SELECT p.id, p.name, p.client FROM projects p JOIN project_modules m ON m.project_id = p.id
-              WHERE m.module_id = ? ORDER BY p.name`).all(def.id) as { id: string; name: string; client: string }[];
-            return rows.filter((r) => this.auth.level(principal, r.id, def.id, def.guestLevels) !== 'none').map((r) => ({ id: r.id, name: r.name, client: r.client }));
+            const rows = this.db
+              .prepare(
+                `SELECT p.id, p.name, p.client FROM projects p JOIN project_modules m ON m.project_id = p.id
+              WHERE m.module_id = ? ORDER BY p.name`
+              )
+              .all(def.id) as { id: string; name: string; client: string }[];
+            return rows
+              .filter((r) => this.auth.level(principal, r.id, def.id, def.guestLevels) !== 'none')
+              .map((r) => ({ id: r.id, name: r.name, client: r.client }));
           }
         },
         settings: {
@@ -148,6 +172,6 @@ function mdbCheck(prefix: string, stmt: string, id: string) {
   try {
     assertOwnTables(stmt, prefix);
   } catch (e) {
-    throw new Error(`Migration von Modul „${id}“: ${(e as Error).message}`);
+    throw new Error(`Migration von Modul „${id}“: ${(e as Error).message}`, { cause: e });
   }
 }

@@ -15,6 +15,7 @@ import { HttpError } from '@vw/sdk/server';
 import { get, type Db } from '../db';
 import type { Settings } from './settings';
 
+/** Claude-Modell, das der Workspace nutzt, solange in der Verwaltung nichts anderes eingestellt ist. */
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 
 /** Kleinster gemeinsamer Nenner des SDK-Clients, damit Tests ihn ersetzen können. */
@@ -23,11 +24,18 @@ export interface ClaudeClient {
   messages: { parse(params: any): Promise<any> };
 }
 
+/** Erzeugt einen Claude-Client zu einem API-Schlüssel; in Tests durch eine Attrappe ersetzt. */
 export type ClientFactory = (apiKey: string) => ClaudeClient;
+/** Echter Client über das Anthropic-SDK. */
 export const defaultFactory: ClientFactory = (apiKey) => new Anthropic({ apiKey }) as unknown as ClaudeClient;
 
-export interface ChatTurn { role: 'user' | 'assistant'; content: string }
+/** Ein Beitrag im Assistenten-Gespräch. */
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
 
+/** Einziger Weg zu Claude: prüft Schalter (global und je Projekt), holt den Schlüssel, protokolliert den Verbrauch. */
 export class AiGateway {
   constructor(
     private db: Db,
@@ -79,8 +87,21 @@ export class AiGateway {
   service(): AiService {
     return {
       isEnabled: (projectId) => this.isEnabled(projectId),
-      text: async ({ projectId, system, prompt, maxTokens }) => this.chat(projectId, system, [{ role: 'user', content: prompt }], maxTokens),
-      json: async <S extends z.ZodTypeAny>({ projectId, system, prompt, schema, maxTokens }: { projectId: string; system: string; prompt: string; schema: S; maxTokens?: number }) => {
+      text: async ({ projectId, system, prompt, maxTokens }) =>
+        this.chat(projectId, system, [{ role: 'user', content: prompt }], maxTokens),
+      json: async <S extends z.ZodTypeAny>({
+        projectId,
+        system,
+        prompt,
+        schema,
+        maxTokens
+      }: {
+        projectId: string;
+        system: string;
+        prompt: string;
+        schema: S;
+        maxTokens?: number;
+      }) => {
         const c = this.client(projectId);
         try {
           const res = await c.messages.parse({
@@ -104,15 +125,21 @@ export class AiGateway {
 }
 
 function textOf(res: any): string {
-  return (res.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n').trim();
+  return (res.content ?? [])
+    .filter((b: any) => b.type === 'text')
+    .map((b: any) => b.text)
+    .join('\n')
+    .trim();
 }
 function usageOf(res: any) {
   return { input: res.usage?.input_tokens ?? 0, output: res.usage?.output_tokens ?? 0, model: res.model };
 }
 function translate(e: unknown): Error {
   if (e instanceof HttpError) return e;
-  if (e instanceof Anthropic.AuthenticationError) return new HttpError(502, 'Der Claude-Schlüssel ist ungültig. Bitte in den Admin-Einstellungen prüfen.', 'ai_auth');
-  if (e instanceof Anthropic.RateLimitError) return new HttpError(429, 'Claude ist gerade ausgelastet. Bitte gleich noch einmal versuchen.', 'ai_rate');
+  if (e instanceof Anthropic.AuthenticationError)
+    return new HttpError(502, 'Der Claude-Schlüssel ist ungültig. Bitte in den Admin-Einstellungen prüfen.', 'ai_auth');
+  if (e instanceof Anthropic.RateLimitError)
+    return new HttpError(429, 'Claude ist gerade ausgelastet. Bitte gleich noch einmal versuchen.', 'ai_rate');
   if (e instanceof Anthropic.APIError) return new HttpError(502, 'Claude ist gerade nicht erreichbar.', 'ai_error');
   // Alles andere (z. B. unlesbare Antwort): verständliche Meldung statt „Interner Fehler“
   return new HttpError(502, 'Die Antwort von Claude konnte nicht verarbeitet werden. Bitte noch einmal versuchen.', 'ai_bad_output');

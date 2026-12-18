@@ -1,0 +1,6 @@
+dist
+node_modules
+modules/vspace/assets
+modules/questionnaires/assets
+test-results
+*.md

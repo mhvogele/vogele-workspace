@@ -4,6 +4,7 @@
  */
 import type { Migration } from '@vw/sdk/server';
 
+/** Datenbank-Migrationen des Kerns. Nur anhängen, nie ausgelieferte ändern. */
 export const coreMigrations: Migration[] = [
   {
     id: '001-start',

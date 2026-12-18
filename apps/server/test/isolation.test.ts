@@ -39,14 +39,16 @@ async function world() {
   const form = (await B.post(`${m(P2.id, 'questionnaires')}/forms`, { title: 'Bogen P2', questions: Q })).json;
   await B.post(`${m(P2.id, 'questionnaires')}/forms/${form.id}/share`, { status: 'open' });
   const item = (await B.post(`${m(P2.id, 'approvals')}/items`, { title: 'Logo P2' })).json;
-  const version = (await B.upload(`${m(P2.id, 'approvals')}/items/${item.id}/versions`, [{ name: 'v1.png', mime: 'image/png', data: PNG }])).json;
+  const version = (await B.upload(`${m(P2.id, 'approvals')}/items/${item.id}/versions`, [{ name: 'v1.png', mime: 'image/png', data: PNG }]))
+    .json;
   const mark = (await K2.c.post(`${m(P2.id, 'approvals')}/versions/${version.id}/marks`, { x: 0.1, y: 0.1, text: 'Farbe?' })).json;
   const deck = (await B.post(`${m(P2.id, 'vspace')}/decks`, { title: 'Deck P2', clientName: 'Zwei GmbH' })).json;
   await B.post(`${m(P2.id, 'vspace')}/decks/${deck.id}/share`, { visible: true });
   await B.upload(`${m(P2.id, 'vspace')}/decks/${deck.id}/images`, [{ name: 'bild.jpg', mime: 'image/jpeg', data: JPG }]);
   const image = (await B.get(`${m(P2.id, 'vspace')}/decks/${deck.id}`)).json.images[0];
   const p2 = { note, form, item, version, mark, deck, image };
-  for (const [k, v] of Object.entries(p2)) if (!v?.id && !Array.isArray(v)) throw new Error(`Aufbau fehlgeschlagen: ${k} ${JSON.stringify(v)}`);
+  for (const [k, v] of Object.entries(p2))
+    if (!v?.id && !Array.isArray(v)) throw new Error(`Aufbau fehlgeschlagen: ${k} ${JSON.stringify(v)}`);
   return { A, B, P1, P2, K1: K1.c, K2: K2.c, p2 };
 }
 
@@ -56,8 +58,13 @@ describe('Trennung zwischen Projekten', () => {
     const r = await A.get(`/api/projects/${P2.id}`);
     expect(r.status).toBe(404);
     expect(r.body).not.toContain('Projekt zwei');
-    for (const url of [`${m(P2.id, 'notes')}/notes`, `${m(P2.id, 'notes')}/notes/${p2.note.id}`, `${m(P2.id, 'questionnaires')}/forms`,
-      `${m(P2.id, 'approvals')}/items`, `${m(P2.id, 'vspace')}/decks`]) {
+    for (const url of [
+      `${m(P2.id, 'notes')}/notes`,
+      `${m(P2.id, 'notes')}/notes/${p2.note.id}`,
+      `${m(P2.id, 'questionnaires')}/forms`,
+      `${m(P2.id, 'approvals')}/items`,
+      `${m(P2.id, 'vspace')}/decks`
+    ]) {
       const res = await A.get(url);
       expect([403, 404]).toContain(res.status);
       expect(res.body).not.toContain('P2');
@@ -86,7 +93,11 @@ describe('Trennung zwischen Projekten', () => {
       ['POST', `${m(P1.id, 'approvals')}/versions/${p2.version.id}/marks`, { x: 0.2, y: 0.2, text: 'fremd' }],
       ['PATCH', `${m(P1.id, 'approvals')}/marks/${p2.mark.id}`, { resolved: true }],
       ['DELETE', `${m(P1.id, 'approvals')}/marks/${p2.mark.id}`, undefined],
-      ['POST', `${m(P1.id, 'approvals')}/items/${p2.item.id}/decide`, { versionId: p2.version.id, decision: 'approved', name: 'Fremd', confirm: true }]
+      [
+        'POST',
+        `${m(P1.id, 'approvals')}/items/${p2.item.id}/decide`,
+        { versionId: p2.version.id, decision: 'approved', name: 'Fremd', confirm: true }
+      ]
     ];
     for (const [method, url, body] of writes) {
       const r = await K1.raw(method, url, body ?? {});
@@ -145,8 +156,16 @@ describe('Trennung zwischen Projekten', () => {
 
   it('T-13/L-07: Kunden erreichen keine Verwaltung (Mitglieder, Zugänge, Protokoll, Speicher, Admin)', async () => {
     const { K1, P1 } = await world();
-    const gets = [`/api/projects/${P1.id}/members`, `/api/projects/${P1.id}/guests`, `/api/projects/${P1.id}/audit`, `/api/projects/${P1.id}/storage`,
-      '/api/admin/users', '/api/admin/settings', '/api/admin/audit', '/api/users'];
+    const gets = [
+      `/api/projects/${P1.id}/members`,
+      `/api/projects/${P1.id}/guests`,
+      `/api/projects/${P1.id}/audit`,
+      `/api/projects/${P1.id}/storage`,
+      '/api/admin/users',
+      '/api/admin/settings',
+      '/api/admin/audit',
+      '/api/users'
+    ];
     for (const u of gets) expect([401, 403, 404], u).toContain((await K1.get(u)).status);
     const writes: [string, string, unknown][] = [
       ['PATCH', `/api/projects/${P1.id}`, { name: 'Übernommen' }],
@@ -159,7 +178,8 @@ describe('Trennung zwischen Projekten', () => {
       ['PUT', '/api/admin/settings', { aiEnabled: true }],
       ['POST', '/api/me/password', { current: 'x', next: 'y'.repeat(12) }]
     ];
-    for (const [method, url, body] of writes) expect([401, 403, 404], `${method} ${url}`).toContain((await K1.raw(method, url, body)).status);
+    for (const [method, url, body] of writes)
+      expect([401, 403, 404], `${method} ${url}`).toContain((await K1.raw(method, url, body)).status);
     expect((await K1.get(`/api/projects/${P1.id}`)).json.project.name).toBe('Projekt eins');
   });
 
@@ -241,7 +261,9 @@ describe('Trennung zwischen Projekten', () => {
     await erika.c.post(`${m(P1.id, 'notes')}/notes`, { title: 'von Erika' });
     await max.c.post(`${m(P1.id, 'notes')}/notes`, { title: 'von Max' });
     const log = (await A.get(`/api/projects/${P1.id}/audit`)).json.filter((e: any) => e.action === 'note.created');
-    expect(log.map((e: any) => e.actorName).sort()).toEqual(expect.arrayContaining([expect.stringContaining('Erika'), expect.stringContaining('Max')]));
+    expect(log.map((e: any) => e.actorName).sort()).toEqual(
+      expect.arrayContaining([expect.stringContaining('Erika'), expect.stringContaining('Max')])
+    );
   });
 
   it('P-06: neues Projekt startet leer, ohne Zugänge, nur mit gewählten Modulen', async () => {
@@ -270,7 +292,9 @@ describe('Gleichzeitiges Bearbeiten', () => {
     expect(late.json.error).toContain('Anna');
     expect((await A.get(`${m(P1.id, 'notes')}/notes/${n.id}`)).json.body).toBe('von Anna');
     // Mit aktuellem Stand klappt es
-    expect((await B.put(`${m(P1.id, 'notes')}/notes/${first.json.id}`, { body: 'von Ben', baseUpdatedAt: first.json.updatedAt })).status).toBe(200);
+    expect(
+      (await B.put(`${m(P1.id, 'notes')}/notes/${first.json.id}`, { body: 'von Ben', baseUpdatedAt: first.json.updatedAt })).status
+    ).toBe(200);
 
     // G-02: Kunde bearbeitet eigene Notiz, VOGELE hat sie inzwischen geändert
     const own = (await K1.post(`${m(P1.id, 'notes')}/notes`, { title: 'Kunde', body: 'k1' })).json;
@@ -291,7 +315,9 @@ describe('Gleichzeitiges Bearbeiten', () => {
   it('G-03: Fragebogen-Entwurf mit altem Stand speichern gibt 409', async () => {
     const { A, P1 } = await world();
     const f = (await A.post(`${m(P1.id, 'questionnaires')}/forms`, { title: 'Bogen', questions: Q })).json;
-    expect((await A.put(`${m(P1.id, 'questionnaires')}/forms/${f.id}`, { title: 'Neu', questions: Q, baseUpdatedAt: f.updatedAt })).status).toBe(200);
+    expect(
+      (await A.put(`${m(P1.id, 'questionnaires')}/forms/${f.id}`, { title: 'Neu', questions: Q, baseUpdatedAt: f.updatedAt })).status
+    ).toBe(200);
     const late = await A.put(`${m(P1.id, 'questionnaires')}/forms/${f.id}`, { title: 'Alt', questions: Q, baseUpdatedAt: f.updatedAt });
     expect(late.status).toBe(409);
     expect(late.json.error).toContain('Anna');
@@ -301,8 +327,30 @@ describe('Gleichzeitiges Bearbeiten', () => {
   it('G-04: V-SPACE mit altem Stand speichern gibt 409', async () => {
     const { A, P1 } = await world();
     const d = (await A.post(`${m(P1.id, 'vspace')}/decks`, { title: 'Deck', clientName: 'Eins' })).json;
-    const { id, images, viewUrl, createdAt, createdByName, updatedAt, updatedByName, visible, shareUrl, shareExpiresAt, exportUrl, ...data } = d;
-    void id; void images; void viewUrl; void createdAt; void createdByName; void updatedByName; void visible; void shareUrl; void shareExpiresAt; void exportUrl;
+    const {
+      id,
+      images,
+      viewUrl,
+      createdAt,
+      createdByName,
+      updatedAt,
+      updatedByName,
+      visible,
+      shareUrl,
+      shareExpiresAt,
+      exportUrl,
+      ...data
+    } = d;
+    void id;
+    void images;
+    void viewUrl;
+    void createdAt;
+    void createdByName;
+    void updatedByName;
+    void visible;
+    void shareUrl;
+    void shareExpiresAt;
+    void exportUrl;
     expect((await A.put(`${m(P1.id, 'vspace')}/decks/${d.id}`, { ...data, title: 'Neu', baseUpdatedAt: updatedAt })).status).toBe(200);
     const late = await A.put(`${m(P1.id, 'vspace')}/decks/${d.id}`, { ...data, title: 'Alt', baseUpdatedAt: updatedAt });
     expect(late.status).toBe(409);

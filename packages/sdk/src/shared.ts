@@ -8,6 +8,7 @@
 
 /** Zugriffsstufen, aufsteigend sortiert. Jede Stufe schließt die darunter ein. */
 export const LEVELS = ['none', 'view', 'comment', 'edit', 'manage'] as const;
+/** Rechtestufe in einem Modul: none, view, comment, edit, manage. */
 export type Level = (typeof LEVELS)[number];
 
 /** true, wenn `have` mindestens `need` erlaubt. */
@@ -18,6 +19,7 @@ export function allows(have: Level, need: Level): boolean {
 /** Rollen von VOGELE-Konten. Kunden haben kein Konto, sondern einen Zugang (Guest). */
 export type UserRole = 'admin' | 'member';
 
+/** VOGELE-Konto, wie die Oberfläche es sieht. */
 export interface PublicUser {
   id: string;
   email: string;
@@ -28,6 +30,7 @@ export interface PublicUser {
   lastLoginAt: string | null;
 }
 
+/** Kundenzugang, wie die Oberfläche ihn sieht. */
 export interface PublicGuest {
   id: string;
   projectId: string;
@@ -69,6 +72,7 @@ export type Principal =
   | { kind: 'user'; id: string; name: string; email: string; role: UserRole }
   | { kind: 'guest'; id: string; name: string; email: string; projectId: string; permissions: Record<string, Level> };
 
+/** Ein Projekt mit Kunde, Farbe und eingeschalteten Modulen. */
 export interface Project {
   id: string;
   slug: string;
@@ -95,6 +99,7 @@ export interface ModuleInfo {
   guestLevels: Level[];
 }
 
+/** Angaben zu einer gespeicherten Datei. */
 export interface FileInfo {
   id: string;
   name: string;
@@ -116,11 +121,17 @@ export function newId(bytes = 12): string {
 
 /** Kleinbuchstaben, Bindestriche, keine Umlaute – für Projekt-Kürzel und Ordnernamen. */
 export function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60) || 'projekt';
+  return (
+    input
+      .toLowerCase()
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'projekt'
+  );
 }

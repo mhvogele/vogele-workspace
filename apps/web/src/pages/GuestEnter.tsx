@@ -14,18 +14,29 @@ export function GuestEnter() {
   const [params] = useSearchParams();
   const ziel = params.get('ziel') ?? '';
   const target = /^[a-z][a-z0-9-]*(\/[A-Za-z0-9_-]+)*$/.test(ziel) ? `/${ziel}` : '';
-  const info = useLoad(() => api.get<{ label: string; name: string; needsPassword: boolean; project: { name: string; client: string } }>(`/api/guest/${token}`), [token]);
+  const info = useLoad(
+    () =>
+      api.get<{ label: string; name: string; needsPassword: boolean; project: { name: string; client: string } }>(`/api/guest/${token}`),
+    [token]
+  );
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const enter = useAction(async (e: FormEvent) => {
     e.preventDefault();
-    const r = await api.post<{ slug: string }>(`/api/guest/${token}`, { ...(password ? { password } : {}), ...(name.trim() ? { name: name.trim() } : {}) });
+    const r = await api.post<{ slug: string }>(`/api/guest/${token}`, {
+      ...(password ? { password } : {}),
+      ...(name.trim() ? { name: name.trim() } : {})
+    });
     await refresh();
     nav(`/p/${r.slug}${target}`, { replace: true });
   });
   return (
     <AuthFrame>
-      {info.loading ? <Spinner /> : info.error ? <ErrorNote error={info.error} /> : (
+      {info.loading ? (
+        <Spinner />
+      ) : info.error ? (
+        <ErrorNote error={info.error} />
+      ) : (
         <>
           <p className="label">{info.data!.project.client || 'Projekt'}</p>
           <h1>{info.data!.project.name}</h1>
@@ -37,12 +48,18 @@ export function GuestEnter() {
               </Field>
             )}
             {info.data!.needsPassword && (
-              <Field label="Passwort"><Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+              <Field label="Passwort">
+                <Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+              </Field>
             )}
             <ErrorNote error={enter.error} />
-            <Button variant="primary" busy={enter.busy} type="submit">Projekt öffnen</Button>
+            <Button variant="primary" busy={enter.busy} type="submit">
+              Projekt öffnen
+            </Button>
           </form>
-          <p className="small muted">Mit dem Öffnen wird ein technisch notwendiges Sitzungs-Cookie gesetzt. Keine Werbung, kein Tracking.</p>
+          <p className="small muted">
+            Mit dem Öffnen wird ein technisch notwendiges Sitzungs-Cookie gesetzt. Keine Werbung, kein Tracking.
+          </p>
         </>
       )}
     </AuthFrame>

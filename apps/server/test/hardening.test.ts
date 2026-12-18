@@ -15,11 +15,26 @@ afterEach(async () => t?.cleanup());
 
 /** Testmodul mit Upload und absichtlichem Absturz */
 const probe = defineServerModule({
-  id: 'probe', name: 'Probe', version: '1.0.0', description: 'Test', icon: 'x', guestLevels: ['view'],
+  id: 'probe',
+  name: 'Probe',
+  version: '1.0.0',
+  description: 'Test',
+  icon: 'x',
+  guestLevels: ['view'],
   migrations: [{ id: '001', sql: 'CREATE TABLE m_probe_x (id TEXT PRIMARY KEY)' }],
   routes(r, ctx) {
-    r.upload('/file', { level: 'manage' }, (req, files) => ctx.files.save({ projectId: req.projectId, name: files[0].name, mime: files[0].mime, data: files[0].data, createdBy: req.principal.id }));
-    r.get('/boom', { level: 'view' }, () => { throw new Error('SELECT secret FROM users -- interner Absturz'); });
+    r.upload('/file', { level: 'manage' }, (req, files) =>
+      ctx.files.save({
+        projectId: req.projectId,
+        name: files[0].name,
+        mime: files[0].mime,
+        data: files[0].data,
+        createdBy: req.principal.id
+      })
+    );
+    r.get('/boom', { level: 'view' }, () => {
+      throw new Error('SELECT secret FROM users -- interner Absturz');
+    });
     r.get('/sql', { level: 'view' }, (req) => ctx.db.all('SELECT * FROM m_probe_x WHERE id = ?', String(req.query.id ?? '')));
   }
 });
@@ -105,7 +120,16 @@ describe('Konten und Sitzungen', () => {
     const codes: number[] = [];
     // Der Angreifer setzt vorn eine wechselnde IP; der Proxy hängt die echte hinten an.
     for (let i = 0; i < 10; i++) {
-      codes.push((await anon.raw('POST', '/api/login', { email: 'a@v.test', password: 'falsch-falsch-1' }, { 'x-forwarded-for': `10.0.0.${i}, 203.0.113.7` })).status);
+      codes.push(
+        (
+          await anon.raw(
+            'POST',
+            '/api/login',
+            { email: 'a@v.test', password: 'falsch-falsch-1' },
+            { 'x-forwarded-for': `10.0.0.${i}, 203.0.113.7` }
+          )
+        ).status
+      );
     }
     expect(codes.at(-1)).toBe(429);
   });
@@ -113,15 +137,22 @@ describe('Konten und Sitzungen', () => {
 
 describe('Sicherheitsköpfe und Fehler', () => {
   it('Angriff: X-Forwarded-For zählt nur von Proxys im eigenen Netz', () => {
-    for (const ok of ['127.0.0.1', '::1', '::ffff:10.1.2.3', '192.168.0.5', '172.20.1.1', 'fd00::1']) expect(isPrivateAddress(ok), ok).toBe(true);
-    for (const no of ['203.0.113.7', '8.8.8.8', '172.32.0.1', '2001:db8::1', '::ffff:1.2.3.4']) expect(isPrivateAddress(no), no).toBe(false);
+    for (const ok of ['127.0.0.1', '::1', '::ffff:10.1.2.3', '192.168.0.5', '172.20.1.1', 'fd00::1'])
+      expect(isPrivateAddress(ok), ok).toBe(true);
+    for (const no of ['203.0.113.7', '8.8.8.8', '172.32.0.1', '2001:db8::1', '::ffff:1.2.3.4'])
+      expect(isPrivateAddress(no), no).toBe(false);
   });
 
   it('Y-04: Fastify-Fehler (kaputtes JSON, zu viele Dateien) kommen deutsch und ohne Interna', async () => {
     t = await testApp([probe]);
     t.user('a@v.test');
     const a = await t.login('a@v.test');
-    const bad = await t.app.inject({ method: 'POST', url: '/api/projects', headers: { 'x-vw': '1', cookie: a.cookie, 'content-type': 'application/json' }, payload: '{"name":' });
+    const bad = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { 'x-vw': '1', cookie: a.cookie, 'content-type': 'application/json' },
+      payload: '{"name":'
+    });
     expect(bad.json()).toEqual({ error: 'Ungültige Anfrage.', code: 'bad_request' });
     const p = await project(a, ['probe']);
     const many = Array.from({ length: 25 }, (_, i) => ({ name: `x${i}.png`, mime: 'image/png', data: Buffer.from('x') }));
@@ -147,7 +178,12 @@ describe('Sicherheitsköpfe und Fehler', () => {
   it('Y-03: Sitzungs-Cookie ist httpOnly, SameSite=Lax und bei HTTPS Secure', async () => {
     t = await testApp([], { config: { secureCookies: true } });
     t.user('a@v.test');
-    const res = await t.app.inject({ method: 'POST', url: '/api/login', headers: { 'x-vw': '1' }, payload: { email: 'a@v.test', password: PW } });
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/login',
+      headers: { 'x-vw': '1' },
+      payload: { email: 'a@v.test', password: PW }
+    });
     const c = String(res.headers['set-cookie']);
     expect(c).toMatch(/HttpOnly/i);
     expect(c).toMatch(/SameSite=Lax/i);
@@ -163,7 +199,12 @@ describe('Sicherheitsköpfe und Fehler', () => {
     expect(boom.status).toBe(500);
     expect(boom.json.error).toBe('Interner Fehler. Bitte später noch einmal versuchen.');
     expect(boom.body).not.toMatch(/SELECT|users|at |\.ts/);
-    const broken = await t.app.inject({ method: 'POST', url: '/api/projects', headers: { 'x-vw': '1', cookie: a.cookie, 'content-type': 'application/json' }, payload: '{"name": ' });
+    const broken = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { 'x-vw': '1', cookie: a.cookie, 'content-type': 'application/json' },
+      payload: '{"name": '
+    });
     expect(broken.statusCode).toBe(400);
     expect(broken.body).not.toMatch(/at |\.ts|Unexpected/);
     expect((await a.post('/api/projects', { name: 'x'.repeat(5000) })).status).toBe(400);
@@ -190,7 +231,9 @@ describe('Dateien', () => {
     t.user('a@v.test');
     const a = await t.login('a@v.test');
     const p = await project(a, ['probe']);
-    const up = await a.upload(`/api/p/${p.id}/m/probe/file`, [{ name: '..\\..\\x"\r\nSet-Cookie: y=1.png', mime: 'image/png', data: Buffer.from('x') }]);
+    const up = await a.upload(`/api/p/${p.id}/m/probe/file`, [
+      { name: '..\\..\\x"\r\nSet-Cookie: y=1.png', mime: 'image/png', data: Buffer.from('x') }
+    ]);
     expect(up.status).toBe(200);
     expect(up.json.name).not.toMatch(/[\\/\r\n"]/);
     const dl = await a.get(up.json.url);
@@ -206,7 +249,13 @@ describe('Dateien', () => {
     const a = await t.login('a@v.test');
     const p = await project(a, ['probe']);
     // Unbekannte Typen gelten als riskant: nur Bilder, PDF und reiner Text werden inline gezeigt.
-    for (const [name, mime] of [['x.svg', 'image/svg+xml'], ['x.html', 'text/html'], ['x.xml', 'application/xml'], ['x.xhtml', 'application/xhtml+xml'], ['x.bin', 'application/octet-stream']]) {
+    for (const [name, mime] of [
+      ['x.svg', 'image/svg+xml'],
+      ['x.html', 'text/html'],
+      ['x.xml', 'application/xml'],
+      ['x.xhtml', 'application/xhtml+xml'],
+      ['x.bin', 'application/octet-stream']
+    ]) {
       const up = await a.upload(`/api/p/${p.id}/m/probe/file`, [{ name, mime, data: Buffer.from('<svg onload=alert(1)>') }]);
       const dl = await a.get(up.json.url);
       expect(String(dl.headers['content-disposition'])).toMatch(/^attachment/);
@@ -222,7 +271,9 @@ describe('Dateien', () => {
     t.user('a@v.test');
     const a = await t.login('a@v.test');
     const p = await project(a, ['probe']);
-    const r = await a.upload(`/api/p/${p.id}/m/probe/file`, [{ name: 'gross.png', mime: 'image/png', data: Buffer.alloc(1.5 * 1024 * 1024) }]);
+    const r = await a.upload(`/api/p/${p.id}/m/probe/file`, [
+      { name: 'gross.png', mime: 'image/png', data: Buffer.alloc(1.5 * 1024 * 1024) }
+    ]);
     expect(r.status).toBe(413);
     expect(r.json.error).toMatch(/zu groß/);
     expect(existsSync(path.join(t.dir, 'files', p.id))).toBe(false);
@@ -232,7 +283,15 @@ describe('Dateien', () => {
   it('D-05: Datenordner ist über das Web nicht erreichbar', async () => {
     t = await testApp();
     const anon = t.client();
-    for (const u of ['/workspace.sqlite', '/data/workspace.sqlite', '/files', '/backups', '/../workspace.sqlite', '/api/../workspace.sqlite', '/%2e%2e/workspace.sqlite']) {
+    for (const u of [
+      '/workspace.sqlite',
+      '/data/workspace.sqlite',
+      '/files',
+      '/backups',
+      '/../workspace.sqlite',
+      '/api/../workspace.sqlite',
+      '/%2e%2e/workspace.sqlite'
+    ]) {
       const r = await anon.get(u);
       expect(r.status, u).toBe(404);
       expect(r.body).not.toContain('SQLite format');
@@ -245,7 +304,10 @@ describe('Betrieb', () => {
     t = await testApp([probe]);
     const { config } = t;
     await t.app.close();
-    const changed = defineServerModule({ ...probe, migrations: [{ id: '001', sql: 'CREATE TABLE m_probe_x (id TEXT PRIMARY KEY, extra TEXT)' }] });
+    const changed = defineServerModule({
+      ...probe,
+      migrations: [{ id: '001', sql: 'CREATE TABLE m_probe_x (id TEXT PRIMARY KEY, extra TEXT)' }]
+    });
     const { buildApp } = await import('../src/app');
     await expect(buildApp(config, [changed])).rejects.toThrow(/probe\/001 wurde nach dem Ausliefern geändert/);
     const same = await buildApp(config, [probe]);

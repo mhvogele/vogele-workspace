@@ -12,7 +12,10 @@ import { seedDemo } from '../src/demo';
 import { testApp } from './helpers';
 
 let t: Awaited<ReturnType<typeof testApp>>;
-afterEach(async () => { vi.restoreAllMocks(); await t?.cleanup(); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await t?.cleanup();
+});
 
 describe('Beispielmodus', () => {
   it('legt Beispielprojekte mit Inhalten an und wiederholt das nicht', async () => {
@@ -29,7 +32,9 @@ describe('Beispielmodus', () => {
     const site = (await c.get(`/api/p/${p1.id}/m/website/site`)).json;
     expect(site.pages.length).toBeGreaterThan(10);
     expect(site.blocks.length).toBeGreaterThan(10);
-    expect((await c.get(`/api/p/${p1.id}/m/notes/notes`)).json.notes?.length ?? (await c.get(`/api/p/${p1.id}/m/notes/notes`)).json.length).toBe(3);
+    expect(
+      (await c.get(`/api/p/${p1.id}/m/notes/notes`)).json.notes?.length ?? (await c.get(`/api/p/${p1.id}/m/notes/notes`)).json.length
+    ).toBe(3);
     const decks = (await c.get(`/api/p/${p1.id}/m/vspace/decks`)).json;
     expect((decks.decks ?? decks).length).toBe(1);
 
