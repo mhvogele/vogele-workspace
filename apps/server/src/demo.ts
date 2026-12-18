@@ -145,23 +145,32 @@ export async function seedDemo(app: FastifyInstance, core: Core) {
   // Fragebogen, geöffnet, mit einer Antwort
   const Q = `/api/p/${p1.id}/m/questionnaires`;
   const form = await c.post(`${Q}/forms`, {
-    title: 'Website-Briefing', intro: 'Ein paar Fragen, damit die neue Website genau zu Ihnen passt. Dauer etwa 5 Minuten.',
+    title: 'Website-Briefing',
+    intro: '<p>Ein paar Fragen, damit die neue Website genau zu Ihnen passt. <strong>Dauer etwa 5 Minuten.</strong></p><p>Sie können zwischen den Seiten vor- und zurückblättern.</p>',
     consentText: 'Ich bin einverstanden, dass VOGELE meine Antworten für dieses Projekt speichert.',
     questions: [
       { id: 'q1', type: 'heading', label: 'Über Sie' },
       { id: 'q2', type: 'text', label: 'Ansprechperson', required: true },
       { id: 'q3', type: 'email', label: 'E-Mail für Rückfragen' },
-      { id: 'q4', type: 'heading', label: 'Ziele' },
-      { id: 'q5', type: 'single', label: 'Was ist das wichtigste Ziel?', options: ['Mehr Anfragen', 'Bewerbungen', 'Image', 'Information für Bestandskunden'], required: true },
+      { id: 'q5', type: 'single', label: 'Was ist das wichtigste Ziel?', options: ['Mehr Anfragen', 'Bewerbungen', 'Image', 'Information für Bestandskunden'], required: true, allowOther: true },
+      { id: 'p2', type: 'page', label: 'Ziele und Inhalte' },
+      { id: 'q11', type: 'ranking', label: 'Bringen Sie diese Inhalte in eine Reihenfolge', help: '1 = am wichtigsten', options: ['Produkte', 'Referenzen', 'Karriere', 'Unternehmen'] },
       { id: 'q6', type: 'multi', label: 'Welche Bereiche sind Ihnen wichtig?', options: ['Automotive', 'Glazing', 'Industrial', 'Karriere'] },
-      { id: 'q7', type: 'scale', label: 'Wie zufrieden sind Sie mit der jetzigen Website?' },
+      { id: 'q12', type: 'number', label: 'Wie viele offene Stellen haben Sie im Jahr etwa?', min: 0, max: 1000, showIf: { questionId: 'q6', anyOf: ['Karriere'] } },
+      { id: 'q13', type: 'dropdown', label: 'Welches System nutzen Sie heute?', options: ['WordPress', 'TYPO3', 'Eigenentwicklung', 'weiß nicht'] },
+      { id: 'p3', type: 'page', label: 'Ihre jetzige Website' },
+      { id: 'q14', type: 'matrix', label: 'Wie bewerten Sie Ihre jetzige Website?', rows: ['Design', 'Texte', 'Bilder', 'Auf dem Handy'], options: ['schlecht', 'geht so', 'gut', 'sehr gut'], required: true },
+      { id: 'q7', type: 'scale', label: 'Wie zufrieden sind Sie insgesamt?', min: 1, max: 5, minLabel: 'gar nicht', maxLabel: 'sehr' },
       { id: 'q8', type: 'yesno', label: 'Gibt es aktuelle Fotos der Standorte?' },
+      { id: 'q15', type: 'text', label: 'Wer kann Fotos liefern, und bis wann?', showIf: { questionId: 'q8', anyOf: ['Ja'] } },
+      { id: 'p4', type: 'page', label: 'Zeitplan' },
       { id: 'q9', type: 'date', label: 'Wunschtermin für den Go-live' },
-      { id: 'q10', type: 'textarea', label: 'Was sollen Besucher auf keinen Fall verpassen?' }
+      { id: 'q10', type: 'textarea', label: 'Was sollen Besucher auf keinen Fall verpassen?' },
+      { id: 'q16', type: 'nps', label: 'Wie wahrscheinlich ist es, dass Sie VOGELE weiterempfehlen?', minLabel: 'unwahrscheinlich', maxLabel: 'sehr wahrscheinlich' }
     ]
   });
   await c.post(`${Q}/forms/${form.id}/share`, { status: 'open' });
-  await c.post(`${Q}/forms/${form.id}/answer`, { consent: true, answers: { q2: 'Beispiel-Antwort', q5: 'Mehr Anfragen', q6: ['Automotive', 'Karriere'], q7: 2, q8: true, q9: '2027-04-15', q10: 'Die Referenzprojekte.' } });
+  await c.post(`${Q}/forms/${form.id}/answer`, { consent: true, answers: { q2: 'Beispiel-Antwort', q5: 'Mehr Anfragen', q11: ['Referenzen', 'Produkte', 'Karriere', 'Unternehmen'], q6: ['Automotive', 'Karriere'], q12: 12, q13: 'TYPO3', q14: { Design: 'geht so', Texte: 'schlecht', Bilder: 'gut', 'Auf dem Handy': 'schlecht' }, q7: 2, q8: true, q15: 'Marketing, bis Ende Januar', q9: '2027-04-15', q10: 'Die Referenzprojekte.', q16: 9 } });
 
   // Freigabe mit Version und Markierung
   const A = `/api/p/${p1.id}/m/approvals`;

@@ -11,7 +11,10 @@
 import { z } from 'zod';
 import { type ModuleContext, assertFresh, badRequest, checkSecret, conflict, defineServerModule, forbidden, hashSecret, HttpError, nextStamp, notFound, raw, secureToken } from '@vw/sdk/server';
 import { newId, type Principal } from '@vw/sdk/shared';
-import { answerText, formInput, type FormContent, QUESTION_TYPES, toCsv, validateAnswers, type Question } from './schema';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { cleanHtml, toHtml } from '@vw/sdk/html';
+import { answerText, formInput, type FormContent, isLayout, normalizeQuestions, QUESTION_TYPES, questionSchema, withDefaults, scaleRange, toCsv, validateAnswers, type Question } from './schema';
 
 interface FormRow {
   id: string; project_id: string; title: string; intro: string; thanks: string; questions: string; consent_text: string;
@@ -23,6 +26,8 @@ interface ResponseRow {
   id: string; form_id: string; project_id: string; answers: string; respondent: string; via: string; consent_at: string | null; created_at: string;
 }
 
+/** Fragen eines Fragebogens, ältere Fassungen um neue Felder ergänzt */
+const qsOf = (f: Pick<FormRow, 'questions'>): Question[] => normalizeQuestions(JSON.parse(f.questions));
 const who = (p: Principal) => p.name || p.email;
 const isStaff = (p: Principal) => p.kind === 'user';
 
@@ -55,7 +60,7 @@ export default defineServerModule({
     const count = (formId: string) => ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_questionnaires_responses WHERE form_id = ?', formId)!.n;
     const link = (f: FormRow) => f.token ? `${ctx.publicUrl}/o/questionnaires/f/${f.token}` : null;
     const toForm = (f: FormRow, p: Principal) => ({
-      id: f.id, title: f.title, intro: f.intro, thanks: f.thanks, questions: JSON.parse(f.questions) as Question[],
+      id: f.id, title: f.title, intro: toHtml(f.intro), thanks: f.thanks, questions: qsOf(f),
       consentText: f.consent_text, askName: !!f.ask_name, retentionDays: f.retention_days, status: f.status,
       createdByName: f.created_by_name, createdAt: f.created_at, updatedAt: f.updated_at,
       ...(isStaff(p) ? { link: link(f), hasPassword: !!f.password_hash, expiresAt: f.expires_at, responses: count(f.id) } : {})
@@ -79,7 +84,7 @@ export default defineServerModule({
     r.post('/forms', { level: 'manage', body: formInput }, (req) => {
       const id = newId(); const now = new Date().toISOString(); const b = req.body;
       ctx.db.run(`INSERT INTO m_questionnaires_forms (id, project_id, title, intro, thanks, questions, consent_text, ask_name, retention_days, status, created_by_name, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`, id, req.projectId, b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)),
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`, id, req.projectId, b.title, cleanHtml(b.intro), b.thanks, JSON.stringify(uniqueIds(b.questions)),
         b.consentText, +b.askName, b.retentionDays, who(req.principal), now, now);
       ctx.audit.log(req, 'questionnaire.created', { id, title: b.title });
       const created = load(req.projectId, id, req.principal);
@@ -89,21 +94,21 @@ export default defineServerModule({
 
     /** Inhalt eines Fragebogens, wie er im Verlauf landet */
     const snapshot = (f: FormRow): FormContent => ({
-      title: f.title, intro: f.intro, thanks: f.thanks, questions: JSON.parse(f.questions) as Question[],
+      title: f.title, intro: toHtml(f.intro), thanks: f.thanks, questions: qsOf(f),
       consentText: f.consent_text, askName: !!f.ask_name, retentionDays: f.retention_days
     });
     /** Speichert neuen Inhalt; prüft vorher, dass beantwortete Fragen erhalten bleiben. */
     const write = (f: FormRow, b: FormContent, p: Principal, note?: string) => {
       // Nach den ersten Antworten dürfen Fragen nicht mehr entfernt oder umgetypt werden, sonst passen alte Antworten nicht mehr.
       if (count(f.id) > 0) {
-        const before = JSON.parse(f.questions) as Question[];
+        const before = qsOf(f);
         for (const q of before) {
           const now = b.questions.find((x) => x.id === q.id);
           if (!now || now.type !== q.type) throw conflict(`Es gibt schon Antworten. Die Frage „${q.label}“ kann nicht mehr entfernt oder in der Art geändert werden.`);
         }
       }
       ctx.db.run(`UPDATE m_questionnaires_forms SET title = ?, intro = ?, thanks = ?, questions = ?, consent_text = ?, ask_name = ?, retention_days = ?, updated_at = ?, updated_by_name = ? WHERE id = ?`,
-        b.title, b.intro, b.thanks, JSON.stringify(uniqueIds(b.questions)), b.consentText, +b.askName, b.retentionDays, nextStamp(f.updated_at), who(p), f.id);
+        b.title, cleanHtml(b.intro), b.thanks, JSON.stringify(uniqueIds(b.questions)), b.consentText, +b.askName, b.retentionDays, nextStamp(f.updated_at), who(p), f.id);
       const after = ctx.db.get<FormRow>('SELECT * FROM m_questionnaires_forms WHERE id = ?', f.id)!;
       ctx.history.record({ projectId: f.project_id, kind: 'form', entityId: f.id, data: snapshot(after), byName: who(p), note });
       return after;
@@ -155,7 +160,7 @@ export default defineServerModule({
     }, (req) => {
       const f = load(req.projectId, req.params.id, req.principal);
       const b = req.body;
-      if (b.status === 'open' && !(JSON.parse(f.questions) as Question[]).some((q) => q.type !== 'heading')) throw badRequest('Der Fragebogen hat noch keine Fragen.');
+      if (b.status === 'open' && !qsOf(f).some((q) => !isLayout(q.type))) throw badRequest('Der Fragebogen hat noch keine Fragen.');
       let token = f.token;
       if (b.status === 'open' && (!token || b.renewLink)) token = secureToken();
       let hash = f.password_hash;
@@ -188,14 +193,14 @@ export default defineServerModule({
 
     r.get('/forms/:id/summary', { level: 'manage' }, (req) => {
       const f = load(req.projectId, req.params.id, req.principal);
-      const qs = JSON.parse(f.questions) as Question[];
+      const qs = qsOf(f);
       const rows = ctx.db.all<ResponseRow>('SELECT answers FROM m_questionnaires_responses WHERE form_id = ?', f.id).map((x) => JSON.parse(x.answers));
-      return { total: rows.length, questions: qs.filter((q) => q.type !== 'heading').map((q) => summarize(q, rows.map((a) => a[q.id]))) };
+      return { total: rows.length, questions: qs.filter((q) => !isLayout(q.type)).map((q) => summarize(q, rows.map((a) => a[q.id]))) };
     });
 
     r.get('/forms/:id/export.csv', { level: 'manage' }, (req) => {
       const f = load(req.projectId, req.params.id, req.principal);
-      const qs = (JSON.parse(f.questions) as Question[]).filter((q) => q.type !== 'heading');
+      const qs = qsOf(f).filter((q) => !isLayout(q.type));
       const rows = ctx.db.all<ResponseRow>('SELECT * FROM m_questionnaires_responses WHERE form_id = ? ORDER BY created_at', f.id);
       const csv = toCsv([
         ['Eingang', 'Name', 'Über', ...qs.map((q) => q.label)],
@@ -218,23 +223,38 @@ export default defineServerModule({
       const draft = await ctx.ai.json({
         projectId: req.projectId,
         system: 'Du entwirfst Fragebögen für die Designagentur VOGELE (z. B. Briefings, Website-Anforderungen, Feedback). Deutsch, Sie-Form, klar und kurz. Nutze passende Fragetypen.',
-        prompt: `Erstelle einen Fragebogen zu diesem Briefing:\n\n${req.body.briefing}\n\nFragetypen: ${Object.entries(QUESTION_TYPES).map(([k, v]) => `${k} (${v})`).join(', ')}. Für single/multi mindestens zwei Optionen.`,
+        prompt: `Erstelle einen Fragebogen zu diesem Briefing:\n\n${req.body.briefing}\n\nFragetypen: ${Object.entries(QUESTION_TYPES).map(([k, v]) => `${k} (${v})`).join(', ')}. Für single, dropdown, multi und ranking mindestens zwei Optionen (options). Matrix: Zeilen in rows, Spalten in options. Für scale/nps Beschriftung der Enden in minLabel/maxLabel. Mit „page“ (ohne Text) teilen Sie lange Fragebögen in Seiten. Nicht benötigte Felder leer lassen.`,
         schema: z.object({
           title: z.string(), intro: z.string(),
           questions: z.array(z.object({
             type: z.enum(Object.keys(QUESTION_TYPES) as [keyof typeof QUESTION_TYPES]),
-            label: z.string(), help: z.string(), required: z.boolean(), options: z.array(z.string())
+            label: z.string(), help: z.string(), required: z.boolean(), options: z.array(z.string()),
+            rows: z.array(z.string()), minLabel: z.string(), maxLabel: z.string()
           }))
         })
       });
       ctx.audit.log(req, 'questionnaire.draft');
-      return { ...draft, questions: draft.questions.map((q) => ({ ...q, id: newId().slice(0, 12) })) };
+      return {
+        ...draft, intro: plainOrHtml(draft.intro),
+        questions: draft.questions
+          .map((q) => withDefaults({ ...q, id: newId().slice(0, 12), ...(q.type === 'scale' ? { min: 1, max: 5 } : {}) }))
+          // Unvollständige Vorschläge (z. B. Auswahl ohne Optionen) weglassen statt den ganzen Entwurf abzulehnen
+          .filter((q) => questionSchema.safeParse(q).success)
+      };
     });
 
   },
 
   publicRoutes(r, ctx) {
     const store = makeStore(ctx);
+    /** Briefbogen-Grafiken (Kopf und Fuß) für Formular und Druck */
+    const brand: Record<string, Buffer> = {};
+    r.get('/brand/:file', (req) => {
+      const file = req.params.file;
+      if (file !== 'kopf.png' && file !== 'fuss.png') throw notFound('Datei nicht gefunden.');
+      brand[file] ??= readFileSync(path.join(ctx.assetsDir, 'brand', file));
+      return raw(brand[file], 'image/png', { 'cache-control': 'public, max-age=86400' });
+    });
     const byToken = (token: string) => {
       const f = ctx.db.get<FormRow>('SELECT * FROM m_questionnaires_forms WHERE token = ?', token);
       if (!f || f.status === 'draft') throw notFound('Dieser Fragebogen ist nicht (mehr) verfügbar.');
@@ -243,7 +263,7 @@ export default defineServerModule({
       return f;
     };
     const publicForm = (f: FormRow) => ({
-      title: f.title, intro: f.intro, questions: JSON.parse(f.questions), consentText: f.consent_text, askName: !!f.ask_name
+      title: f.title, intro: toHtml(f.intro), thanks: f.thanks, questions: qsOf(f), consentText: f.consent_text, askName: !!f.ask_name
     });
 
     r.get('/f/:token', (req) => {
@@ -304,7 +324,7 @@ export default defineServerModule({
 function makeStore(ctx: ModuleContext) {
   return function store(f: FormRow, answers: Record<string, unknown>, consent: boolean, respondent: string, via: string) {
     if (f.consent_text && !consent) throw badRequest('Bitte stimmen Sie dem Datenschutzhinweis zu.');
-    const v = validateAnswers(JSON.parse(f.questions), answers);
+    const v = validateAnswers(qsOf(f), answers);
     if (!v.ok) throw badRequest(v.error);
     const id = newId(); const now = new Date().toISOString();
     ctx.db.run('INSERT INTO m_questionnaires_responses (id, form_id, project_id, answers, respondent, via, consent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -324,21 +344,46 @@ function uniqueIds(qs: Question[]) {
 }
 
 function summarize(q: Question, values: unknown[]) {
-  const given = values.filter((v) => v !== null && v !== undefined && v !== '');
+  const given = values.filter((v) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length));
   const base = { id: q.id, label: q.label, type: q.type, answered: given.length };
-  if (q.type === 'single' || q.type === 'multi') {
+  const avg = (nums: number[]) => (nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : null);
+  if (q.type === 'single' || q.type === 'dropdown' || q.type === 'multi') {
     const counts: Record<string, number> = Object.fromEntries(q.options.map((o) => [o, 0]));
-    for (const v of given) for (const o of Array.isArray(v) ? v : [v]) if (typeof o === 'string' && o in counts) counts[o]++;
-    return { ...base, counts };
+    const other: string[] = [];
+    for (const v of given) for (const o of Array.isArray(v) ? v : [v]) {
+      if (typeof o !== 'string') continue;
+      if (o in counts) counts[o]++; else other.push(o);
+    }
+    if (q.allowOther) counts['Sonstiges'] = other.length;
+    return { ...base, counts, ...(other.length ? { samples: other.slice(-20) } : {}) };
   }
   if (q.type === 'yesno') return { ...base, counts: { Ja: given.filter((v) => v === true).length, Nein: given.filter((v) => v === false).length } };
-  if (q.type === 'scale') {
-    const nums = given.map(Number);
-    const counts: Record<string, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    for (const n of nums) counts[n]++;
-    return { ...base, counts, average: nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : null };
+  if (q.type === 'scale' || q.type === 'nps') {
+    const [lo, hi] = scaleRange(q);
+    const nums = given.map(Number).filter(Number.isFinite);
+    const counts: Record<string, number> = {};
+    for (let n = lo; n <= hi; n++) counts[n] = 0;
+    for (const n of nums) if (n in counts) counts[n]++;
+    const extra = q.type === 'nps' && nums.length
+      ? { nps: Math.round(((nums.filter((n) => n >= 9).length - nums.filter((n) => n <= 6).length) / nums.length) * 100) }
+      : {};
+    return { ...base, counts, average: avg(nums), ...extra };
+  }
+  if (q.type === 'number') return { ...base, average: avg(given.map(Number).filter(Number.isFinite)), samples: given.slice(-20).map((v) => answerText(v as any)) };
+  if (q.type === 'matrix') {
+    const matrix: Record<string, Record<string, number>> = Object.fromEntries(q.rows.map((r) => [r, Object.fromEntries(q.options.map((o) => [o, 0]))]));
+    for (const v of given) if (v && typeof v === 'object') for (const [r, c] of Object.entries(v as Record<string, string>)) if (matrix[r] && c in matrix[r]) matrix[r][c]++;
+    return { ...base, matrix };
+  }
+  if (q.type === 'ranking') {
+    // Durchschnittlicher Platz je Punkt (1 = vorne), sortiert
+    const pos: Record<string, number[]> = Object.fromEntries(q.options.map((o) => [o, []]));
+    for (const v of given) if (Array.isArray(v)) v.forEach((o, i) => pos[o]?.push(i + 1));
+    const ranking = q.options.map((o) => ({ option: o, average: avg(pos[o]) })).sort((a, b) => (a.average ?? 99) - (b.average ?? 99));
+    return { ...base, ranking };
   }
   return { ...base, samples: given.slice(-20).map((v) => answerText(v as any)) };
 }
 
+const plainOrHtml = (s: string) => toHtml(s);
 const fileSafe = (s: string) => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'fragebogen';

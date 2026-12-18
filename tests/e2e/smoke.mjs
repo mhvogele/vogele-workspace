@@ -209,7 +209,7 @@ try {
   await anon.goto(formLink.replace(/^https?:\/\/[^/]+/, BASE));
   await anon.waitForTimeout(1500); await anon.screenshot({ path: `${OUT}/07-fragebogen-oeffentlich.png`, fullPage: true }); console.log('ANON', anon.url(), formLink);
   await anon.getByLabel('Wie heißt Ihr Unternehmen?').fill('GTG');
-  await anon.getByLabel('Was ist das Ziel?').selectOption('Option 1');
+  await anon.getByRole('radio', { name: 'Option 1' }).check();
   await anon.getByText('Ich bin damit einverstanden').click();
   await anon.getByRole('button', { name: 'Absenden' }).click();
   await anon.getByText('Vielen Dank').waitFor();

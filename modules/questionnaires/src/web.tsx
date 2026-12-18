@@ -1,9 +1,11 @@
 /** Fragebögen – Oberfläche (Baukasten, Teilen, Auswertung, öffentliche Seite) */
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { defineWebModule, type ApiClient, type ModuleViewProps, type PublicViewProps } from '@vw/sdk/web';
 import { allows, newId } from '@vw/sdk/shared';
-import { useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, Input, Modal, Select, Spinner, Tabs, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
-import { QUESTION_TYPES, type Question, type QuestionType } from './schema';
+import { useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, Input, Modal, RichText, Select, Spinner, Tabs, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
+import { type Answer, type Condition, conditionChoices, hasOptions, isLayout, newQuestion, QUESTION_TYPES, questionCount, type Question, type QuestionType } from './schema';
+import { FillForm, type FillableForm, Paper, PrintSheet, type Submission, ThanksPaper } from './fill';
 
 interface Form {
   id: string; title: string; intro: string; thanks: string; questions: Question[]; consentText: string; askName: boolean; retentionDays: number;
@@ -35,7 +37,7 @@ function QuestionnairesView(props: ModuleViewProps) {
         <div className="list">
           {forms.data.map((f) => (
             <div key={f.id} className="list-item is-link" onClick={() => navigate(f.id)}>
-              <div className="grow"><b>{f.title}</b><div className="small muted">{f.questions.filter((q) => q.type !== 'heading').length} Fragen · geändert {fmtDate(f.updatedAt)}</div></div>
+              <div className="grow"><b>{f.title}</b><div className="small muted">{questionCount(f.questions)} Fragen · geändert {fmtDate(f.updatedAt)}</div></div>
               {manage && <span className="small muted">{f.responses} Antworten</span>}
               <Badge tone={STATUS[f.status][1]}>{STATUS[f.status][0]}</Badge>
             </div>
@@ -84,46 +86,84 @@ function FormAdmin({ form, api, navigate, toast, onChange, presence }: ModuleVie
   );
 }
 
+/** Gruppen für „Hinzufügen“ */
+const ADD_GROUPS: [string, QuestionType[]][] = [
+  ['Gliederung', ['page', 'heading']],
+  ['Text', ['text', 'textarea', 'number', 'email', 'date']],
+  ['Auswahl', ['yesno', 'single', 'dropdown', 'multi', 'ranking']],
+  ['Bewertung', ['scale', 'nps', 'matrix']]
+];
+const lines = (s: string) => s.split('\n');
+const tidy = (xs: string[]) => xs.map((o) => o.trim()).filter(Boolean);
+
 function Builder({ form, api, presence, toast, onSaved, onReset, onDeleted }: { form: Form; api: ApiClient; presence: ModuleViewProps['presence']; toast: (m: string) => void; onSaved: () => void | Promise<void>; onReset: () => Promise<void>; onDeleted: () => void }) {
   const dialog = useDialog();
-  const [f, setF] = useState({ title: form.title, intro: form.intro, thanks: form.thanks, questions: form.questions, consentText: form.consentText, askName: form.askName, retentionDays: form.retentionDays });
+  const pick = (x: Form) => ({ title: x.title, intro: x.intro, thanks: x.thanks, questions: x.questions, consentText: x.consentText, askName: x.askName, retentionDays: x.retentionDays });
+  const [f, setF] = useState(pick(form));
   const [history, setHistory] = useState(false);
-  const dirtyQ = JSON.stringify(f) !== JSON.stringify({ title: form.title, intro: form.intro, thanks: form.thanks, questions: form.questions, consentText: form.consentText, askName: form.askName, retentionDays: form.retentionDays });
+  const [preview, setPreview] = useState(false);
+  const [print, setPrint] = useState(false);
+  const dirtyQ = JSON.stringify(f) !== JSON.stringify(pick(form));
   const viewers = usePresence(presence, `form:${form.id}`, dirtyQ);
-  const setQ = (i: number, q: Partial<Question>) => setF({ ...f, questions: f.questions.map((x, j) => (j === i ? { ...x, ...q } : x)) });
+  const setQ = (i: number, q: Partial<Question>) => setF((cur) => ({ ...cur, questions: cur.questions.map((x, j) => (j === i ? { ...x, ...q } : x)) }));
   const move = (i: number, d: number) => { const qs = [...f.questions]; const [q] = qs.splice(i, 1); qs.splice(i + d, 0, q); setF({ ...f, questions: qs }); };
-  const add = (type: QuestionType) => setF({ ...f, questions: [...f.questions, { id: newId().slice(0, 12), type, label: type === 'heading' ? 'Abschnitt' : 'Neue Frage', help: '', required: false, options: type === 'single' || type === 'multi' ? ['Option 1', 'Option 2'] : [] }] });
-  const save = useAction(async () => { await api.put(`/forms/${form.id}`, { ...f, baseUpdatedAt: form.updatedAt }); toast('Gespeichert'); onSaved(); });
+  const remove = (i: number) => {
+    const gone = f.questions[i].id;
+    // Bedingungen, die auf die entfernte Frage zeigen, mit entfernen
+    setF({ ...f, questions: f.questions.filter((_, j) => j !== i).map((q) => (q.showIf?.questionId === gone ? { ...q, showIf: null } : q)) });
+  };
+  const add = (type: QuestionType) => {
+    setF({ ...f, questions: [...f.questions, newQuestion(newId().slice(0, 12), type)] });
+    setTimeout(() => document.querySelector('.qb-q:last-of-type')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  };
+  const changeType = (i: number, type: QuestionType) => {
+    const q = f.questions[i]; const fresh = newQuestion(q.id, type);
+    setQ(i, { type, options: q.options.length ? q.options : fresh.options, rows: q.rows.length ? q.rows : fresh.rows, min: fresh.min, max: fresh.max, minLabel: q.minLabel || fresh.minLabel, maxLabel: q.maxLabel || fresh.maxLabel });
+  };
+  const clean = () => ({ ...f, questions: f.questions.map((q) => ({ ...q, options: tidy(q.options), rows: tidy(q.rows) })) });
+  const save = useAction(async () => { await api.put(`/forms/${form.id}`, { ...clean(), baseUpdatedAt: form.updatedAt }); toast('Gespeichert'); onSaved(); });
   const del = useAction(async () => { if (!(await dialog.confirm('Fragebogen mit allen Antworten löschen?', { danger: true }))) return; await api.del(`/forms/${form.id}`); onDeleted(); });
+  let num = 0;
   return (
     <div className="stack">
       <PresenceBar viewers={viewers} />
+      <div className="row">
+        <Button onClick={() => setPreview(true)}>Vorschau</Button>
+        <Button variant="ghost" onClick={() => setPrint(true)}>Drucken / PDF</Button>
+        <span className="small muted">zeigt den aktuellen Stand im VOGELE-Briefbogen, auch ungespeichert</span>
+      </div>
       <Card>
         <div className="stack">
           <Field label="Titel"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
-          <Field label="Einleitung"><TextArea value={f.intro} onChange={(e) => setF({ ...f, intro: e.target.value })} /></Field>
+          <div className="field"><span className="label">Einleitung</span><RichText value={f.intro} onChange={(intro) => setF((cur) => ({ ...cur, intro }))} label="Einleitung" minHeight={90} placeholder="Worum geht es, wie lange dauert es, was passiert mit den Antworten?" /></div>
         </div>
       </Card>
-      {f.questions.map((q, i) => (
-        <Card key={q.id} title={<span className="label">{i + 1}. {QUESTION_TYPES[q.type]}</span>} actions={<>
-          <Button variant="ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label="nach oben">↑</Button>
-          <Button variant="ghost" disabled={i === f.questions.length - 1} onClick={() => move(i, 1)} aria-label="nach unten">↓</Button>
-          <Button variant="ghost" onClick={() => setF({ ...f, questions: f.questions.filter((_, j) => j !== i) })}>Entfernen</Button>
-        </>}>
-          <div className="stack">
-            <Field label={q.type === 'heading' ? 'Überschrift' : 'Frage'}><Input value={q.label} onChange={(e) => setQ(i, { label: e.target.value })} /></Field>
-            <Field label="Hinweis (optional)"><Input value={q.help} onChange={(e) => setQ(i, { help: e.target.value })} /></Field>
-            {(q.type === 'single' || q.type === 'multi') && (
-              <Field label="Antwortmöglichkeiten" hint="Eine pro Zeile."><TextArea value={q.options.join('\n')} onChange={(e) => setQ(i, { options: e.target.value.split('\n') })} onBlur={() => setQ(i, { options: q.options.map((o) => o.trim()).filter(Boolean) })} /></Field>
-            )}
-            {q.type !== 'heading' && <Check checked={q.required} onChange={(v) => setQ(i, { required: v })}>Pflichtfrage</Check>}
-          </div>
-        </Card>
-      ))}
-      <div className="row">
-        <span className="label">Hinzufügen:</span>
-        {(Object.keys(QUESTION_TYPES) as QuestionType[]).map((t) => <Button key={t} variant="ghost" onClick={() => add(t)}>+ {QUESTION_TYPES[t]}</Button>)}
-      </div>
+      {f.questions.map((q, i) => {
+        const n = isLayout(q.type) ? null : ++num;
+        return (
+          <Card key={q.id} className={`qb-q${q.type === 'page' ? ' qb-page' : ''}`} title={
+            <span className="row" style={{ gap: 10 }}>
+              <span className="label">{q.type === 'page' ? 'Neue Seite' : n ? `Frage ${n}` : 'Abschnitt'}</span>
+              <Select value={q.type} onChange={(e) => changeType(i, e.target.value as QuestionType)} aria-label="Art der Frage" style={{ width: 'auto' }}>
+                {(Object.keys(QUESTION_TYPES) as QuestionType[]).map((t) => <option key={t} value={t}>{QUESTION_TYPES[t]}</option>)}
+              </Select>
+            </span>
+          } actions={<>
+            <Button variant="ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label="nach oben">↑</Button>
+            <Button variant="ghost" disabled={i === f.questions.length - 1} onClick={() => move(i, 1)} aria-label="nach unten">↓</Button>
+            <Button variant="ghost" onClick={() => remove(i)}>Entfernen</Button>
+          </>}>
+            <QuestionEditor q={q} before={f.questions.slice(0, i)} onChange={(x) => setQ(i, x)} />
+          </Card>
+        );
+      })}
+      <Card title="Hinzufügen">
+        <div className="qb-add">
+          {ADD_GROUPS.map(([g, types]) => (
+            <div key={g}><span className="label">{g}</span><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{types.map((t) => <Button key={t} variant="ghost" onClick={() => add(t)}>+ {QUESTION_TYPES[t]}</Button>)}</div></div>
+          ))}
+        </div>
+      </Card>
       <Card title="Abschluss und Datenschutz">
         <div className="stack">
           <Field label="Dankeschön-Text"><Input value={f.thanks} onChange={(e) => setF({ ...f, thanks: e.target.value })} /></Field>
@@ -140,12 +180,109 @@ function Builder({ form, api, presence, toast, onSaved, onReset, onDeleted }: { 
         <HistoryPanel<{ title: string; questions: Question[] }>
           load={() => api.get(`/forms/${form.id}/history`)}
           loadOne={(rid) => api.get(`/forms/${form.id}/history/${rid}`)}
-          preview={(d) => <><b>{d.title}</b>{'\n\n'}{d.questions.map((q, i) => `${i + 1}. ${q.label}`).join('\n')}</>}
+          preview={(d) => <><b>{d.title}</b>{'\n\n'}{d.questions.filter((q) => !isLayout(q.type)).map((q, i) => `${i + 1}. ${q.label}`).join('\n')}</>}
           canRestore
           onRestore={async (rid) => { await api.post(`/forms/${form.id}/restore/${rid}`, { baseUpdatedAt: form.updatedAt }); toast('Fassung wiederhergestellt'); await onReset(); }}
           onClose={() => setHistory(false)} />
       )}
-      <div className="row-between"><div className="row"><Button variant="primary" busy={save.busy} onClick={() => save.run()}>Speichern</Button><Button variant="ghost" onClick={() => setHistory(true)}>Verlauf</Button></div><Button variant="danger" busy={del.busy} onClick={() => del.run()}>Fragebogen löschen</Button></div>
+      <div className="row-between qb-savebar"><div className="row"><Button variant="primary" busy={save.busy} onClick={() => save.run()}>Speichern</Button>{dirtyQ && <span className="small muted">Ungespeicherte Änderungen</span>}<Button variant="ghost" onClick={() => setHistory(true)}>Verlauf</Button></div><Button variant="danger" busy={del.busy} onClick={() => del.run()}>Fragebogen löschen</Button></div>
+      {preview && <PreviewLayer form={clean()} askName={f.askName} onClose={() => setPreview(false)} />}
+      {print && <PrintSheet form={clean()} onClose={() => setPrint(false)} />}
+    </div>
+  );
+}
+
+/** Interaktive Vorschau im Briefbogen (nichts wird gespeichert) */
+function PreviewLayer({ form, askName, onClose }: { form: FillableForm; askName: boolean; onClose: () => void }) {
+  const [round, setRound] = useState(0);
+  const [done, setDone] = useState(false);
+  return createPortal(
+    <div className="qf-print-root">
+      <div className="qf-toolbar no-print">
+        <button type="button" className="btn" onClick={() => { setDone(false); setRound((r) => r + 1); }}>Neu beginnen</button>
+        <button type="button" className="btn btn-primary" onClick={onClose}>Vorschau schließen</button>
+      </div>
+      {done ? <ThanksPaper text={form.thanks || 'Vielen Dank!'} /> : <FillForm key={round} form={form} needName={askName} preview onSubmit={() => setDone(true)} />}
+    </div>,
+    document.body
+  );
+}
+
+/** Einstellungen einer Frage je nach Art */
+function QuestionEditor({ q, before, onChange }: { q: Question; before: Question[]; onChange: (x: Partial<Question>) => void }) {
+  const labelText = q.type === 'page' ? 'Seitentitel (optional)' : q.type === 'heading' ? 'Überschrift' : 'Frage';
+  const numOrNull = (v: string) => (v.trim() === '' ? null : Math.round(Number(v)));
+  return (
+    <div className="stack">
+      <Field label={labelText}><Input value={q.label} onChange={(e) => onChange({ label: e.target.value })} /></Field>
+      <Field label={isLayout(q.type) ? 'Text darunter (optional)' : 'Hinweis (optional)'}><Input value={q.help} onChange={(e) => onChange({ help: e.target.value })} /></Field>
+      {q.type === 'matrix' ? (
+        <div className="grid">
+          <Field label="Zeilen (Aussagen)" hint="Eine pro Zeile."><TextArea value={q.rows.join('\n')} onChange={(e) => onChange({ rows: lines(e.target.value) })} onBlur={() => onChange({ rows: tidy(q.rows) })} /></Field>
+          <Field label="Spalten (Antworten)" hint="Eine pro Zeile, z. B. eine Skala."><TextArea value={q.options.join('\n')} onChange={(e) => onChange({ options: lines(e.target.value) })} onBlur={() => onChange({ options: tidy(q.options) })} /></Field>
+        </div>
+      ) : hasOptions(q.type) && (
+        <Field label={q.type === 'ranking' ? 'Punkte zum Sortieren' : 'Antwortmöglichkeiten'} hint="Eine pro Zeile."><TextArea value={q.options.join('\n')} onChange={(e) => onChange({ options: lines(e.target.value) })} onBlur={() => onChange({ options: tidy(q.options) })} /></Field>
+      )}
+      {(q.type === 'single' || q.type === 'multi') && <Check checked={q.allowOther} onChange={(v) => onChange({ allowOther: v })}>„Sonstiges“ mit eigenem Text erlauben</Check>}
+      {q.type === 'scale' && (
+        <div className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <Field label="von"><Select value={q.min ?? 1} onChange={(e) => onChange({ min: Number(e.target.value) })} style={{ width: 90 }}>{[0, 1].map((x) => <option key={x}>{x}</option>)}</Select></Field>
+          <Field label="bis"><Select value={q.max ?? 5} onChange={(e) => onChange({ max: Number(e.target.value) })} style={{ width: 90 }}>{[3, 4, 5, 6, 7, 10].map((x) => <option key={x}>{x}</option>)}</Select></Field>
+          <Field label="Beschriftung links"><Input value={q.minLabel} onChange={(e) => onChange({ minLabel: e.target.value })} placeholder="z. B. gar nicht" /></Field>
+          <Field label="Beschriftung rechts"><Input value={q.maxLabel} onChange={(e) => onChange({ maxLabel: e.target.value })} placeholder="z. B. sehr" /></Field>
+        </div>
+      )}
+      {q.type === 'nps' && (
+        <div className="grid">
+          <Field label="Beschriftung bei 0"><Input value={q.minLabel} onChange={(e) => onChange({ minLabel: e.target.value })} /></Field>
+          <Field label="Beschriftung bei 10"><Input value={q.maxLabel} onChange={(e) => onChange({ maxLabel: e.target.value })} /></Field>
+        </div>
+      )}
+      {q.type === 'number' && (
+        <div className="row">
+          <Field label="Mindestens (optional)"><Input type="number" value={q.min ?? ''} onChange={(e) => onChange({ min: numOrNull(e.target.value) })} style={{ width: 160 }} /></Field>
+          <Field label="Höchstens (optional)"><Input type="number" value={q.max ?? ''} onChange={(e) => onChange({ max: numOrNull(e.target.value) })} style={{ width: 160 }} /></Field>
+        </div>
+      )}
+      <div className="row" style={{ flexWrap: 'wrap', gap: 18 }}>
+        {!isLayout(q.type) && <Check checked={q.required} onChange={(v) => onChange({ required: v })}>Pflichtfrage</Check>}
+        {q.type !== 'heading' && <ConditionEditor q={q} before={before} onChange={(showIf) => onChange({ showIf })} />}
+      </div>
+    </div>
+  );
+}
+
+/** „Nur zeigen, wenn …“ – bezieht sich auf eine frühere Frage mit festen Antworten */
+function ConditionEditor({ q, before, onChange }: { q: Question; before: Question[]; onChange: (c: Condition | null) => void }) {
+  const sources = before.filter((x) => conditionChoices(x).length > 0);
+  if (!sources.length && !q.showIf) return null;
+  const src = sources.find((x) => x.id === q.showIf?.questionId);
+  const start = (s: Question) => onChange({ questionId: s.id, anyOf: [conditionChoices(s)[0]] });
+  return (
+    <div className="qb-cond">
+      <Check checked={!!q.showIf} onChange={(v) => (v ? start(sources[sources.length - 1]) : onChange(null))}>{q.type === 'page' ? 'Seite nur zeigen, wenn …' : 'Nur zeigen, wenn …'}</Check>
+      {q.showIf && (
+        <div className="qb-cond-body">
+          {!src && <p className="error">Die Frage für diese Bedingung steht nicht mehr davor. Bitte neu wählen.</p>}
+          <Select value={src?.id ?? ''} onChange={(e) => { const s = sources.find((x) => x.id === e.target.value); if (s) start(s); }} aria-label="Frage für die Bedingung">
+            {!src && <option value="">Frage wählen</option>}
+            {sources.map((s) => <option key={s.id} value={s.id}>{s.label || '(ohne Text)'}</option>)}
+          </Select>
+          {src && (
+            <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+              <span className="small muted">eine dieser Antworten:</span>
+              {conditionChoices(src).map((c) => {
+                const on = q.showIf!.anyOf.includes(c);
+                return <Check key={c} checked={on} onChange={(v) => {
+                  const anyOf = v ? [...q.showIf!.anyOf, c] : q.showIf!.anyOf.filter((x) => x !== c);
+                  if (anyOf.length) onChange({ ...q.showIf!, anyOf });
+                }}>{c}</Check>;
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -187,11 +324,24 @@ function Share({ form, api, onChange }: { form: Form; api: ApiClient; onChange: 
   );
 }
 
-interface Summary { total: number; questions: { id: string; label: string; type: QuestionType; answered: number; counts?: Record<string, number>; average?: number | null; samples?: string[] }[] }
+interface Summary { total: number; questions: { id: string; label: string; type: QuestionType; answered: number; counts?: Record<string, number>; average?: number | null; nps?: number; samples?: string[]; matrix?: Record<string, Record<string, number>>; ranking?: { option: string; average: number | null }[] }[] }
+interface ResponseItem { id: string; respondent: string; via: string; createdAt: string; answers: Record<string, Answer> }
+
+function Bar({ label, n, of }: { label: string; n: number; of: number }) {
+  return (
+    <div className="row" style={{ gap: 12 }}>
+      <span style={{ width: 180 }} className="small">{label}</span>
+      <div style={{ flex: 1, background: 'var(--surface2)', height: 10 }}><div style={{ width: `${of ? (n / of) * 100 : 0}%`, background: 'var(--paper)', height: '100%' }} /></div>
+      <span className="small" style={{ width: 30, textAlign: 'right' }}>{n}</span>
+    </div>
+  );
+}
+
 function Responses({ form, api }: { form: Form; api: ApiClient }) {
   const dialog = useDialog();
   const sum = useLoad(() => api.get<Summary>(`/forms/${form.id}/summary`), [form.id]);
-  const list = useLoad(() => api.get<{ id: string; respondent: string; via: string; createdAt: string; answers: Record<string, unknown> }[]>(`/forms/${form.id}/responses`), [form.id]);
+  const list = useLoad(() => api.get<ResponseItem[]>(`/forms/${form.id}/responses`), [form.id]);
+  const [print, setPrint] = useState<ResponseItem | null>(null);
   const del = useAction(async (id: string) => { if (!(await dialog.confirm('Antwort löschen?', { danger: true }))) return; await api.del(`/responses/${id}`); await Promise.all([sum.reload(), list.reload()]); });
   if (!sum.data) return sum.loading ? <Spinner /> : <ErrorNote error={sum.error} />;
   return (
@@ -199,86 +349,56 @@ function Responses({ form, api }: { form: Form; api: ApiClient }) {
       <div className="row-between"><span>{sum.data.total} Antworten</span><a className="btn" href={api.url(`/forms/${form.id}/export.csv`)}>Als CSV (Excel)</a></div>
       {sum.data.questions.map((q) => (
         <Card key={q.id} title={q.label}>
-          <p className="small muted">{q.answered} beantwortet{q.average != null && ` · Durchschnitt ${q.average}`}</p>
-          {q.counts && Object.entries(q.counts).map(([k, n]) => (
-            <div key={k} className="row" style={{ gap: 12 }}>
-              <span style={{ width: 160 }} className="small">{k}</span>
-              <div style={{ flex: 1, background: 'var(--surface2)', height: 10 }}><div style={{ width: `${sum.data!.total ? (n / sum.data!.total) * 100 : 0}%`, background: 'var(--paper)', height: '100%' }} /></div>
-              <span className="small" style={{ width: 30, textAlign: 'right' }}>{n}</span>
+          <p className="small muted">
+            {QUESTION_TYPES[q.type]} · {q.answered} beantwortet{q.average != null && ` · Durchschnitt ${String(q.average).replace('.', ',')}`}
+            {q.nps !== undefined && <> · <b>NPS {q.nps > 0 ? '+' : ''}{q.nps}</b> (Anteil 9–10 minus Anteil 0–6)</>}
+          </p>
+          {q.counts && Object.entries(q.counts).map(([k, n]) => <Bar key={k} label={k} n={n} of={q.answered} />)}
+          {q.matrix && (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="table">
+                <thead><tr><th />{Object.keys(Object.values(q.matrix)[0] ?? {}).map((c) => <th key={c}>{c}</th>)}</tr></thead>
+                <tbody>{Object.entries(q.matrix).map(([r, cols]) => <tr key={r}><td>{r}</td>{Object.values(cols).map((n, i) => <td key={i}>{n}</td>)}</tr>)}</tbody>
+              </table>
             </div>
-          ))}
-          {q.samples && (q.samples.length ? <ul className="small">{q.samples.map((s, i) => <li key={i}>{s}</li>)}</ul> : <p className="small muted">–</p>)}
+          )}
+          {q.ranking && <ol className="small">{q.ranking.map((x) => <li key={x.option}>{x.option} <span className="muted">· Ø Platz {x.average === null ? '–' : String(x.average).replace('.', ',')}</span></li>)}</ol>}
+          {q.samples && (q.samples.length ? <ul className="small">{q.samples.map((s, i) => <li key={i}>{s}</li>)}</ul> : !q.counts && <p className="small muted">–</p>)}
         </Card>
       ))}
       <Card title="Einzelne Antworten">
         <div className="list">
           {(list.data ?? []).map((r) => (
-            <div key={r.id} className="list-item"><div className="grow"><b>{r.respondent}</b> <span className="small muted">über {r.via} · {fmtDate(r.createdAt)}</span></div><Button variant="ghost" onClick={() => del.run(r.id)}>Löschen</Button></div>
+            <div key={r.id} className="list-item">
+              <div className="grow"><b>{r.respondent}</b> <span className="small muted">über {r.via} · {fmtDate(r.createdAt)}</span></div>
+              <Button variant="ghost" onClick={() => setPrint(r)}>Ansehen / PDF</Button>
+              <Button variant="ghost" onClick={() => del.run(r.id)}>Löschen</Button>
+            </div>
           ))}
         </div>
         <ErrorNote error={del.error} />
       </Card>
+      {print && <PrintSheet form={form} response={print} onClose={() => setPrint(null)} />}
     </div>
-  );
-}
-
-/** Ausfüllen (gemeinsam für Workspace und öffentlichen Link) */
-function FillForm({ form, onSubmit, busy, error, needName }: {
-  form: { title: string; intro: string; questions: Question[]; consentText: string }; onSubmit: (a: { answers: Record<string, unknown>; consent: boolean; name: string; website: string }) => void; busy: boolean; error: unknown; needName: boolean;
-}) {
-  const [answers, setAnswers] = useState<Record<string, unknown>>({});
-  const [consent, setConsent] = useState(false);
-  const [name, setName] = useState('');
-  const [website, setWebsite] = useState('');
-  const set = (id: string, v: unknown) => setAnswers({ ...answers, [id]: v });
-  return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); onSubmit({ answers, consent, name, website }); }}>
-      <h1>{form.title}</h1>
-      {form.intro && <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>{form.intro}</p>}
-      {needName && <Field label="Ihr Name"><Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field>}
-      {form.questions.map((q) => {
-        if (q.type === 'heading') return <h2 key={q.id} style={{ marginTop: 16 }}>{q.label}</h2>;
-        const label = <>{q.label}{q.required && ' *'}</>;
-        const v = answers[q.id];
-        return (
-          <Field key={q.id} label={label} hint={q.help || undefined}>
-            {q.type === 'text' && <Input required={q.required} value={(v as string) ?? ''} onChange={(e) => set(q.id, e.target.value)} />}
-            {q.type === 'email' && <Input type="email" required={q.required} value={(v as string) ?? ''} onChange={(e) => set(q.id, e.target.value)} />}
-            {q.type === 'date' && <Input type="date" required={q.required} value={(v as string) ?? ''} onChange={(e) => set(q.id, e.target.value)} />}
-            {q.type === 'textarea' && <TextArea required={q.required} value={(v as string) ?? ''} onChange={(e) => set(q.id, e.target.value)} />}
-            {q.type === 'single' && <Select required={q.required} value={(v as string) ?? ''} onChange={(e) => set(q.id, e.target.value)}><option value="">Bitte wählen</option>{q.options.map((o) => <option key={o}>{o}</option>)}</Select>}
-            {q.type === 'multi' && <div className="stack" style={{ gap: 6 }}>{q.options.map((o) => {
-              const arr = (v as string[]) ?? [];
-              return <Check key={o} checked={arr.includes(o)} onChange={(c) => set(q.id, c ? [...arr, o] : arr.filter((x) => x !== o))}>{o}</Check>;
-            })}</div>}
-            {q.type === 'scale' && <div className="row">{[1, 2, 3, 4, 5].map((n) => <Button key={n} type="button" variant={v === n ? 'primary' : 'default'} onClick={() => set(q.id, n)}>{n}</Button>)}</div>}
-            {q.type === 'yesno' && <div className="row">{[true, false].map((b) => <Button key={String(b)} type="button" variant={v === b ? 'primary' : 'default'} onClick={() => set(q.id, b)}>{b ? 'Ja' : 'Nein'}</Button>)}</div>}
-          </Field>
-        );
-      })}
-      {/* Honigtopf für Bots, für Menschen unsichtbar */}
-      <input className="sr" tabIndex={-1} autoComplete="off" aria-hidden="true" value={website} onChange={(e) => setWebsite(e.target.value)} name="website" />
-      {form.consentText && <Check checked={consent} onChange={setConsent}>{form.consentText}</Check>}
-      <ErrorNote error={error} />
-      <div><Button variant="primary" type="submit" busy={busy} disabled={!!form.consentText && !consent}>Absenden</Button></div>
-    </form>
   );
 }
 
 function AnswerInWorkspace({ form, api, canAnswer, onBack }: { form: Form; api: ApiClient; canAnswer: boolean; onBack: () => void }) {
   const [thanks, setThanks] = useState<string | null>(null);
-  const send = useAction(async (a: { answers: Record<string, unknown>; consent: boolean }) => { setThanks((await api.post<{ thanks: string }>(`/forms/${form.id}/answer`, a)).thanks); });
+  const [print, setPrint] = useState(false);
+  const send = useAction(async (a: Submission) => { setThanks((await api.post<{ thanks: string }>(`/forms/${form.id}/answer`, { answers: a.answers, consent: a.consent })).thanks); });
   return (
-    <div className="stack" style={{ maxWidth: 760 }}>
-      <div><Button variant="ghost" onClick={onBack}>← Alle Fragebögen</Button></div>
-      {thanks ? <Card><h2>{thanks}</h2></Card> : canAnswer ? <FillForm form={form} needName={false} busy={send.busy} error={send.error} onSubmit={(a) => send.run(a)} /> : (
-        <Card title={form.title}><p className="muted">Sie können diesen Fragebogen ansehen, aber nicht beantworten.</p>{form.questions.map((q) => <p key={q.id}>{q.label}</p>)}</Card>
+    <div className="stack">
+      <div className="row"><Button variant="ghost" onClick={onBack}>← Alle Fragebögen</Button><Button variant="ghost" onClick={() => setPrint(true)}>Drucken / PDF</Button></div>
+      {thanks ? <ThanksPaper text={thanks} /> : canAnswer ? <FillForm form={form} needName={false} busy={send.busy} error={send.error} onSubmit={(a) => send.run(a)} /> : (
+        <><p className="muted">Sie können diesen Fragebogen ansehen, aber nicht beantworten.</p><Button onClick={() => setPrint(true)}>Fragebogen ansehen</Button></>
       )}
+      {print && <PrintSheet form={form} onClose={() => setPrint(false)} />}
     </div>
   );
 }
 
-/** Öffentliche Seite /o/questionnaires/f/:token */
+/** Öffentliche Seite /o/questionnaires/f/:token (ohne Anmeldung, im Briefbogen) */
 function PublicForm({ api, params }: PublicViewProps) {
   const token = params.token;
   const first = useLoad(() => api.get<any>(`/f/${token}`), [token]);
@@ -286,21 +406,24 @@ function PublicForm({ api, params }: PublicViewProps) {
   const [password, setPassword] = useState('');
   const [thanks, setThanks] = useState<string | null>(null);
   const open = useAction(async () => setForm(await api.post(`/f/${token}/open`, { password })));
-  const send = useAction(async (a: { answers: Record<string, unknown>; consent: boolean; name: string; website: string }) => {
+  const send = useAction(async (a: Submission) => {
     setThanks((await api.post<{ thanks: string }>(`/f/${token}`, { ...a, ...(password ? { password } : {}), ...(a.website ? {} : { website: undefined }) })).thanks);
   });
   if (first.loading) return <Spinner />;
-  if (first.error) return <ErrorNote error={first.error} />;
-  if (thanks) return <Card><h2>{thanks}</h2></Card>;
+  if (first.error) return <Paper><h1>Fragebogen</h1><p className="qf-error">{first.error instanceof Error ? first.error.message : String(first.error)}</p></Paper>;
+  if (thanks) return <ThanksPaper text={thanks} />;
   const f = form ?? (first.data.needsPassword ? null : first.data);
   if (!f) {
     return (
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); void open.run(); }}>
-        <h1>{first.data.title}</h1>
-        <Field label="Passwort"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus /></Field>
-        <ErrorNote error={open.error} />
-        <div><Button variant="primary" type="submit" busy={open.busy}>Öffnen</Button></div>
-      </form>
+      <Paper>
+        <form onSubmit={(e) => { e.preventDefault(); void open.run(); }}>
+          <h1>{first.data.title}</h1>
+          <p>Dieser Fragebogen ist mit einem Passwort geschützt.</p>
+          <div className="qf-q qf-plain"><label className="qf-q-label" htmlFor="qf-pw">Passwort</label><input id="qf-pw" className="qf-input qf-short" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus /></div>
+          {open.error ? <p className="qf-error">{open.error instanceof Error ? open.error.message : String(open.error)}</p> : null}
+          <div className="qf-nav"><span /><button type="submit" className="qf-btn" disabled={open.busy}>Öffnen</button></div>
+        </form>
+      </Paper>
     );
   }
   return <FillForm form={f} needName={f.askName} busy={send.busy} error={send.error} onSubmit={(a) => send.run(a)} />;
@@ -308,5 +431,5 @@ function PublicForm({ api, params }: PublicViewProps) {
 
 export default defineWebModule({
   id: 'questionnaires', name: 'Fragebögen', icon: 'form', View: QuestionnairesView,
-  publicPages: [{ path: 'f/:token', View: PublicForm }]
+  publicPages: [{ path: 'f/:token', View: PublicForm, bare: true }]
 });

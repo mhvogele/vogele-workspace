@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import questionnaires from '../src/server';
-import { toCsv, validateAnswers, type Question } from '../src/schema';
+import { formInput, isVisible, newQuestion, normalizeQuestions, pagesOf, toCsv, validateAnswers, withDefaults, type Question } from '../src/schema';
 import { project, testApp } from '../../../apps/server/test/helpers';
 import { enableClaude, fakeClaude } from '../../../apps/server/test/fixtures';
 
@@ -9,12 +9,12 @@ afterEach(async () => t?.cleanup());
 
 const base = (pid: string) => `/api/p/${pid}/m/questionnaires`;
 const QUESTIONS: Question[] = [
-  { id: 'h', type: 'heading', label: 'Zur Firma', help: '', required: false, options: [] },
-  { id: 'name', type: 'text', label: 'Firmenname', help: '', required: true, options: [] },
-  { id: 'ziel', type: 'single', label: 'Ziel', help: '', required: true, options: ['Leads', 'Marke'] },
-  { id: 'kanal', type: 'multi', label: 'Kanäle', help: '', required: false, options: ['Web', 'Print', 'Social'] },
-  { id: 'note', type: 'scale', label: 'Zufriedenheit', help: '', required: false, options: [] },
-  { id: 'ok', type: 'yesno', label: 'Newsletter?', help: '', required: false, options: [] }
+  withDefaults({ id: 'h', type: 'heading', label: 'Zur Firma', help: '', required: false, options: [] }),
+  withDefaults({ id: 'name', type: 'text', label: 'Firmenname', help: '', required: true, options: [] }),
+  withDefaults({ id: 'ziel', type: 'single', label: 'Ziel', help: '', required: true, options: ['Leads', 'Marke'] }),
+  withDefaults({ id: 'kanal', type: 'multi', label: 'Kanäle', help: '', required: false, options: ['Web', 'Print', 'Social'] }),
+  withDefaults({ id: 'note', type: 'scale', label: 'Zufriedenheit', help: '', required: false, options: [] }),
+  withDefaults({ id: 'ok', type: 'yesno', label: 'Newsletter?', help: '', required: false, options: [] }),
 ];
 
 async function setup() {
@@ -199,6 +199,116 @@ describe('Fragebögen teilen und beantworten', () => {
     expect(rows).not.toContain('Testbrowser');
     const log = JSON.stringify(t.core.db.prepare("SELECT * FROM audit WHERE action = 'questionnaire.answered'").all());
     expect(log).not.toContain('198.51.100.23');
+  });
+});
+
+/** Fragebogen mit allen neuen Fragetypen (nach LimeSurvey-Vorbild) */
+const RICH: Question[] = [
+  withDefaults({ id: 'art', type: 'single', label: 'Art des Projekts', required: true, options: ['Website', 'Print'], allowOther: true }),
+  withDefaults({ id: 'p2', type: 'page', label: 'Website', showIf: { questionId: 'art', anyOf: ['Website'] } }),
+  withDefaults({ id: 'seiten', type: 'number', label: 'Wie viele Seiten?', required: true, min: 1, max: 500, showIf: { questionId: 'art', anyOf: ['Website'] } }),
+  withDefaults({ id: 'cms', type: 'dropdown', label: 'CMS', options: ['WordPress', 'TYPO3', 'keins'] }),
+  withDefaults({ id: 'ziele', type: 'ranking', label: 'Ziele sortieren', options: ['Leads', 'Marke', 'Recruiting'] }),
+  withDefaults({ id: 'bewert', type: 'matrix', label: 'Aktuelle Website', required: true, rows: ['Design', 'Inhalte'], options: ['schlecht', 'mittel', 'gut'] }),
+  withDefaults({ id: 'skala', type: 'scale', label: 'Dringlichkeit', min: 0, max: 10 }),
+  withDefaults({ id: 'nps', type: 'nps', label: 'Weiterempfehlung' })
+];
+
+describe('Neue Fragetypen, Seiten und Bedingungen', () => {
+  it('prüft Matrix, Rangfolge, Zahl, Auswahlliste, NPS und „Sonstiges“', () => {
+    const good = { art: 'Website', seiten: '12', cms: 'TYPO3', ziele: ['Marke', 'Leads', 'Recruiting'], bewert: { Design: 'gut', Inhalte: 'mittel' }, skala: 0, nps: 10 };
+    expect(validateAnswers(RICH, good)).toEqual({ ok: true, answers: { ...good, seiten: 12 } });
+    const bad = (patch: Record<string, unknown>) => validateAnswers(RICH, { ...good, ...patch }).ok;
+    expect(bad({ seiten: '0' })).toBe(false);
+    expect(bad({ seiten: 'viele' })).toBe(false);
+    expect(bad({ cms: 'Joomla' })).toBe(false);
+    expect(bad({ ziele: ['Marke', 'Leads'] })).toBe(false);
+    expect(bad({ ziele: ['Marke', 'Marke', 'Leads'] })).toBe(false);
+    expect(bad({ bewert: { Design: 'gut' } })).toBe(false);
+    expect(bad({ bewert: { Design: 'gut', Inhalte: 'super' } })).toBe(false);
+    expect(bad({ skala: 11 })).toBe(false);
+    expect(bad({ nps: -1 })).toBe(false);
+    // „Sonstiges“ nur, wo erlaubt
+    expect(bad({ art: 'Film' })).toBe(true);
+    expect(validateAnswers(RICH, { ...good, art: 'Film' })).toMatchObject({ ok: true, answers: { seiten: null } });
+  });
+
+  it('ausgeblendete Fragen sind keine Pflicht und werden verworfen', () => {
+    const base = { bewert: { Design: 'gut', Inhalte: 'gut' } };
+    // „Print“: Seitenzahl ist ausgeblendet, obwohl Pflicht
+    const r = validateAnswers(RICH, { ...base, art: 'Print', seiten: 99 });
+    expect(r).toMatchObject({ ok: true, answers: { art: 'Print', seiten: null } });
+    expect(validateAnswers(RICH, { ...base, art: 'Website' })).toEqual({ ok: false, error: 'Bitte „Wie viele Seiten?“ beantworten.' });
+    expect(isVisible(RICH[2], { art: 'Website' }, RICH)).toBe(true);
+    expect(isVisible(RICH[2], { art: 'Print' }, RICH)).toBe(false);
+  });
+
+  it('teilt in Seiten auf', () => {
+    const pages = pagesOf(RICH);
+    expect(pages).toHaveLength(2);
+    expect(pages[0].items.map((q) => q.id)).toEqual(['art']);
+    expect(pages[1].page?.id).toBe('p2');
+    expect(pages[1].items).toHaveLength(6);
+  });
+
+  it('Bedingungen dürfen nur auf frühere Fragen zeigen', () => {
+    const later = [withDefaults({ ...RICH[2], showIf: { questionId: 'cms', anyOf: ['keins'] } }), RICH[3]];
+    const r = formInput.safeParse({ title: 'x', questions: later });
+    expect(r.success).toBe(false);
+    expect(formInput.safeParse({ title: 'x', questions: RICH }).success).toBe(true);
+    // Matrix ohne Zeilen und Skala über 10 sind ungültig
+    expect(formInput.safeParse({ title: 'x', questions: [withDefaults({ id: 'm', type: 'matrix', label: 'M', options: ['a', 'b'] })] }).success).toBe(false);
+    expect(formInput.safeParse({ title: 'x', questions: [withDefaults({ id: 's', type: 'scale', label: 'S', min: 1, max: 20 })] }).success).toBe(false);
+  });
+
+  it('neue Fragen aus dem Baukasten sind sofort gültig', () => {
+    const types = ['page', 'heading', 'text', 'textarea', 'number', 'email', 'date', 'yesno', 'single', 'dropdown', 'multi', 'scale', 'nps', 'matrix', 'ranking'] as const;
+    const qs = types.map((tp, i) => newQuestion(`q${i}`, tp));
+    expect(formInput.safeParse({ title: 'Alle Typen', questions: qs }).success).toBe(true);
+  });
+
+  it('ältere Fragen ohne neue Felder werden ergänzt', () => {
+    const old = normalizeQuestions([{ id: 'a', type: 'single', label: 'Alt', help: '', required: true, options: ['x', 'y'] }, null, { foo: 1 }]);
+    expect(old).toHaveLength(1);
+    expect(old[0]).toMatchObject({ rows: [], allowOther: false, min: null, showIf: null });
+    expect(validateAnswers(old, { a: 'x' }).ok).toBe(true);
+  });
+
+  it('Auswertung: NPS, Matrix, Rangfolge, Durchschnitt; Einleitung wird bereinigt', async () => {
+    t = await testApp([questionnaires]);
+    t.user('a@vogele.io', 'admin');
+    const a = await t.login('a@vogele.io');
+    const p = await project(a, ['questionnaires']);
+    const f = (await a.post(`${base(p.id)}/forms`, { title: 'Relaunch', intro: '<p>Hallo <b>Team</b></p><script>alert(1)</script><img src=x onerror=alert(1)>', questions: RICH })).json;
+    expect(f.intro).toBe('<p>Hallo <b>Team</b></p>');
+    const token = (await a.post(`${base(p.id)}/forms/${f.id}/share`, { status: 'open' })).json.link.split('/f/')[1];
+    const anon = t.client();
+    const send = (answers: Record<string, unknown>) => anon.post(`/api/public/m/questionnaires/f/${token}`, { answers });
+    expect((await send({ art: 'Website', seiten: 10, ziele: ['Leads', 'Marke', 'Recruiting'], bewert: { Design: 'gut', Inhalte: 'gut' }, nps: 10, skala: 4 })).status).toBe(200);
+    expect((await send({ art: 'Print', ziele: ['Marke', 'Leads', 'Recruiting'], bewert: { Design: 'schlecht', Inhalte: 'gut' }, nps: 3, skala: 8 })).status).toBe(200);
+    expect((await send({ art: 'Messe', bewert: { Design: 'mittel', Inhalte: 'gut' }, nps: 9 })).status).toBe(200);
+    const sum = (await a.get(`${base(p.id)}/forms/${f.id}/summary`)).json;
+    const q = (id: string) => sum.questions.find((x: any) => x.id === id);
+    expect(sum.total).toBe(3);
+    expect(q('nps')).toMatchObject({ answered: 3, nps: 33 });
+    expect(q('skala').average).toBe(6);
+    expect(q('art').counts).toEqual({ Website: 1, Print: 1, Sonstiges: 1 });
+    expect(q('art').samples).toEqual(['Messe']);
+    expect(q('bewert').matrix).toEqual({ Design: { schlecht: 1, mittel: 1, gut: 1 }, Inhalte: { schlecht: 0, mittel: 0, gut: 3 } });
+    expect(q('ziele').ranking[0]).toEqual({ option: 'Leads', average: 1.5 });
+    expect(sum.questions.find((x: any) => x.id === 'p2')).toBeUndefined();
+    const csv = (await a.get(`${base(p.id)}/forms/${f.id}/export.csv`)).body;
+    expect(csv).toContain('Design: gut; Inhalte: gut');
+  });
+
+  it('liefert die Briefbogen-Grafiken öffentlich, sonst nichts', async () => {
+    t = await testApp([questionnaires]);
+    const anon = t.client();
+    const head = await anon.raw('GET', '/api/public/m/questionnaires/brand/kopf.png');
+    expect(head.status).toBe(200);
+    expect(head.headers['content-type']).toMatch(/image\/png/);
+    expect((await anon.raw('GET', '/api/public/m/questionnaires/brand/..%2Fsrc%2Fserver.ts')).status).toBe(404);
+    expect((await anon.raw('GET', '/api/public/m/questionnaires/brand/x.png')).status).toBe(404);
   });
 });
 

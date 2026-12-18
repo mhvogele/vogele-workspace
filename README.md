@@ -13,7 +13,7 @@ Eine Arbeitsumgebung für Kundenprojekte der Designagentur VOGELE – auf einer 
 |---|---|---|
 | **Website** | Sitemap-Builder per Drag & Drop (Seiten, Blöcke, 6 Farben, „+“-Griffe, Hintergrund), Textansicht mit Editor je Block, Anhänge, Verlauf, Papierkorb, Export Word/PDF/Markdown, Struktur aus einem anderen Projekt übernehmen | Sitemap ansehen; mit Schreibrecht Texte und Anhänge hinterlegen |
 | **Notizen** | Markdown-Notizen je Projekt, anheften, intern markieren, Claude schreibt/überarbeitet | ansehen oder eigene Notizen schreiben |
-| **Fragebögen** | Baukasten mit 9 Fragetypen, öffentlicher Link (Passwort, Ablauf), Auswertung, CSV, Löschfristen, Claude-Entwurf | offene Fragebögen ansehen oder beantworten |
+| **Fragebögen** | Baukasten mit 15 Fragetypen nach LimeSurvey-Vorbild (u. a. Matrix, Rangfolge, Skala, Weiterempfehlung/NPS, Auswahlliste, Zahl), Seiten und Bedingungen („nur zeigen, wenn …“), Darstellung im VOGELE-Briefbogen, Druck/PDF leer oder mit Antwort, öffentlicher Link (Passwort, Ablauf), Auswertung, CSV, Löschfristen, Claude-Entwurf | offene Fragebögen ansehen oder beantworten |
 | **Freigaben** | Entwürfe (PDF/PNG/JPG/WebP) mit Versionen, Markierungen direkt im Bild, Freigabe oder Änderungswunsch, unveränderliches Protokoll | ansehen oder markieren und entscheiden |
 | **V-SPACE** | Präsentationen im V-SPACE-Framework (eingefroren), Stationen-Editor, Bilder, Vorschau, Claude-Entwurf, Kundenlink, ZIP-Export für den Kundenraum | freigeschaltete Präsentationen ansehen |
 

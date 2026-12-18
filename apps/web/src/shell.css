@@ -35,3 +35,4 @@
 .bubble.me { background: var(--paper); color: var(--ink); align-self: flex-end; max-width: 85%; }
 .assistant-form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
 .tabs { margin-bottom: 0; }
+.public-bare { min-height: 100vh; background: var(--room); padding: 4vh 16px 6vh; }

@@ -76,7 +76,8 @@ export interface WebModule {
   icon: string;
   View: ComponentType<ModuleViewProps>;
   /** Öffentliche Seiten, erreichbar unter `/o/<moduleId>/<path>` ohne Anmeldung */
-  publicPages?: { path: string; View: ComponentType<PublicViewProps> }[];
+  /** `bare`: ohne VOGELE-Kopf und schmalen Rahmen (die Seite bringt ihr eigenes Layout mit) */
+  publicPages?: { path: string; View: ComponentType<PublicViewProps>; bare?: boolean }[];
 }
 
 export const defineWebModule = (m: WebModule): WebModule => m;
