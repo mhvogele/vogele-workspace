@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { smtpFromEnv, type SmtpConfig } from './core/mail';
 
 export interface Config {
   port: number;
@@ -30,6 +31,8 @@ export interface Config {
   version: string;
   /** Claude-Schlüssel aus der Umgebung (optional, sonst in den Admin-Einstellungen) */
   anthropicApiKey: string;
+  /** E-Mail-Versand aus der Umgebung (SMTP_HOST usw.), sonst in den Admin-Einstellungen */
+  smtp: SmtpConfig | null;
   /** Für Tests: Anthropic-Client ersetzen */
   testing: boolean;
 }
@@ -61,6 +64,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     modulesDir: env.MODULES_DIR ?? path.resolve(here, '../../../modules'),
     version: readVersion(),
     anthropicApiKey: env.ANTHROPIC_API_KEY ?? '',
+    smtp: smtpFromEnv(env),
     testing: false,
     ...overrides
   };

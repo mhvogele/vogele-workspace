@@ -143,6 +143,7 @@ export default defineServerModule({
   description: 'Sitemap per Drag & Drop und Texte zu jedem Block, mit Anhängen, Verlauf und Export.',
   icon: 'sitemap',
   guestLevels: ['view', 'edit'],
+  notifications: [{ type: 'guest-text', label: 'Kunde hat einen Website-Text geändert' }],
   migrations: [{
     id: '001-start',
     sql: `CREATE TABLE m_website_meta (project_id TEXT PRIMARY KEY, bg TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -256,6 +257,11 @@ export default defineServerModule({
       ctx.history.record({ projectId: req.projectId, kind: 'block', entityId: b.id, data: { html, label: b.label }, byName: who(req.principal) });
       s.touch(req.projectId);
       ctx.audit.log(req, 'website.text', { block: b.id, label: b.label });
+      if (req.principal.kind === 'guest') {
+        const page = db.get<{ title: string }>('SELECT title FROM m_website_pages WHERE id = ?', b.page_id);
+        ctx.notify.send({ projectId: req.projectId, type: 'guest-text', actor: req.principal, groupKey: b.id,
+          title: `${who(req.principal)} hat „${b.label || 'Text'}“ geändert`, body: page ? `Seite: ${page.title}` : '' });
+      }
       return { id: b.id, html, textUpdatedAt: stamp, textUpdatedByName: who(req.principal) };
     });
 

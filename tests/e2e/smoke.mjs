@@ -219,6 +219,20 @@ try {
   await page.goto(`${BASE}/p/${slug}/questionnaires`);
   await page.getByText('1 Antworten').waitFor();
 
+  step('Glocke zeigt Freigabe, Kundentext und Antwort; Klick führt hin');
+  const bell = page.locator('.bell-btn');
+  await page.waitForFunction(() => /neu/.test(document.querySelector('.bell-btn')?.getAttribute('aria-label') ?? ''), null, { timeout: 35_000 });
+  await bell.click();
+  await page.locator('.bell-item', { hasText: 'wurde freigegeben' }).waitFor();
+  await page.locator('.bell-item', { hasText: 'Neue Antwort' }).waitFor();
+  await page.screenshot({ path: path.join(OUT, 'glocke.png') });
+  await page.locator('.bell-item', { hasText: 'wurde freigegeben' }).click();
+  await page.waitForURL(/\/approvals\//);
+  await page.goto(`${BASE}/konto#benachrichtigungen`);
+  await page.getByRole('checkbox', { name: /Freigabe erteilt.*im Workspace/ }).waitFor();
+  await page.goto(`${BASE}/admin`);
+  await page.getByText('E-Mail-Versand').waitFor();
+
   if (errors.length) throw new Error('Fehler im Browser:\n' + errors.join('\n'));
   console.log('✓ Durchstich erfolgreich');
 } finally {

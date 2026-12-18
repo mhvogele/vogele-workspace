@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Button } from '@vw/ui';
 import { api } from './api';
 import { useSession } from './session';
+import { Bell } from './Bell';
 
 export function Layout({ children }: { children: ReactNode }) {
   const { principal, refresh, version } = useSession();
@@ -19,6 +20,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <nav className="topnav">
           {staff && <NavLink to="/" end>Projekte</NavLink>}
           {staff && principal.role === 'admin' && <NavLink to="/admin">Verwaltung</NavLink>}
+          {staff && <Bell />}
           {staff && <NavLink to="/konto">{principal.name || principal.email}</NavLink>}
           {!staff && principal && <span className="muted small">{principal.name || 'Kundenzugang'}</span>}
           <Button variant="ghost" onClick={logout}>Abmelden</Button>

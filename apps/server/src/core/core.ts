@@ -15,6 +15,8 @@ import { Events } from './events';
 import { FileStore } from './files';
 import { Settings } from './settings';
 import { AiGateway, defaultFactory, type ClientFactory } from './ai';
+import { Mailer, smtpTransport, type MailTransport } from './mail';
+import { Notifier } from './notify';
 
 export interface LoadedModule {
   def: ServerModule;
@@ -32,11 +34,13 @@ export class Core {
   readonly files: FileStore;
   readonly settings: Settings;
   readonly ai: AiGateway;
+  readonly mailer: Mailer;
+  readonly notifier: Notifier;
   readonly modules = new Map<string, LoadedModule>();
   /** Migrationen, die bei diesem Start gelaufen sind (für Protokoll und Anzeige) */
   readonly migrated: string[] = [];
 
-  constructor(readonly config: Config, moduleDefs: ServerModule[], opts: { aiFactory?: ClientFactory; dbFile?: string } = {}) {
+  constructor(readonly config: Config, moduleDefs: ServerModule[], opts: { aiFactory?: ClientFactory; dbFile?: string; mailTransport?: MailTransport } = {}) {
     this.dbFile = opts.dbFile ?? path.join(config.dataDir, 'workspace.sqlite');
     this.db = openDb(this.dbFile);
     let backedUp = false;
@@ -58,6 +62,9 @@ export class Core {
     this.ai = new AiGateway(this.db, this.settings, config.anthropicApiKey, opts.aiFactory ?? defaultFactory, (projectId, kind, usage) =>
       this.audit.write({ projectId, principal: null, moduleId: 'assistant', action: `claude.${kind}`, detail: usage }));
 
+    this.mailer = new Mailer(this.settings, config.smtp, opts.mailTransport ?? smtpTransport);
+    this.notifier = new Notifier(this.db, this.mailer, config.publicUrl, (m, e) => this.log(m, e));
+
     const seen = new Set<string>();
     for (const def of moduleDefs) {
       if (!/^[a-z][a-z0-9]{1,30}$/.test(def.id)) throw new Error(`Ungültige Modul-ID „${def.id}“`);
@@ -77,6 +84,7 @@ export class Core {
           on: (event, handler) => this.events.on(event, handler)
         },
         ai: this.ai.service(),
+        notify: { send: (input) => this.notifier.send(def.id, input) },
         history: historyFor(this.db, def.id),
         access: {
           level: (principal, projectId) => {
@@ -97,6 +105,7 @@ export class Core {
         assetsDir: path.join(config.modulesDir, def.id, 'assets'),
         log: (msg, extra) => this.log(`[${def.id}] ${msg}`, extra)
       };
+      this.notifier.register(def.id, def.name, def.notifications);
       this.modules.set(def.id, { def, ctx });
     }
   }
@@ -113,6 +122,7 @@ export class Core {
   /** Läuft täglich: Sitzungen aufräumen, Modul-Wartung (z. B. Löschfristen). */
   async maintenance() {
     this.auth.purgeExpired();
+    this.notifier.purgeOld();
     for (const m of this.modules.values()) {
       try {
         await m.def.maintenance?.(m.ctx);

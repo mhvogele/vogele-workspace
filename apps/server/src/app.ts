@@ -11,6 +11,8 @@ import type { ServerModule } from '@vw/sdk/server';
 import type { Config } from './config';
 import { Core } from './core/core';
 import type { ClientFactory } from './core/ai';
+import type { MailTransport } from './core/mail';
+import { notificationRoutes } from './core/routes/notifications';
 import { installHttpBasics } from './core/http';
 import { authRoutes } from './core/routes/auth';
 import { bootstrapAdmin, userRoutes } from './core/routes/users';
@@ -29,6 +31,7 @@ export function isPrivateAddress(addr: string): boolean {
 export interface BuildOptions {
   aiFactory?: ClientFactory;
   dbFile?: string;
+  mailTransport?: MailTransport;
 }
 
 export async function buildApp(config: Config, modules: ServerModule[], opts: BuildOptions = {}): Promise<{ app: FastifyInstance; core: Core; bootstrapped: boolean }> {
@@ -43,6 +46,7 @@ export async function buildApp(config: Config, modules: ServerModule[], opts: Bu
   authRoutes(app, core);
   userRoutes(app, core);
   projectRoutes(app, core);
+  notificationRoutes(app, core);
   mountModules(app, core);
 
   app.all('/api/*', async (_req, reply) => reply.status(404).send({ error: 'Unbekannte Adresse.', code: 'not_found' }));

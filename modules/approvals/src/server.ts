@@ -45,6 +45,11 @@ export default defineServerModule({
   description: 'Entwürfe hochladen, im Bild markieren lassen und Freigaben mit Protokoll einholen.',
   icon: 'check',
   guestLevels: ['view', 'comment'],
+  notifications: [
+    { type: 'decided', label: 'Freigabe erteilt oder Änderungen gewünscht', email: true },
+    { type: 'mark', label: 'Neue Anmerkung in einem Entwurf' },
+    { type: 'version', label: 'Neue Version eines Entwurfs hochgeladen' }
+  ],
   migrations: [{
     id: '001-start',
     sql: `CREATE TABLE m_approvals_items (
@@ -200,6 +205,8 @@ export default defineServerModule({
       touch(it.id, 'open');
       ctx.audit.log(req, 'approval.version', { id: it.id, version: number, file: info.name });
       ctx.events.emit('approvals.version', { projectId: req.projectId, itemId: it.id, version: number });
+      ctx.notify.send({ projectId: req.projectId, type: 'version', actor: req.principal, path: `/${it.id}`,
+        title: `${it.title}: Version ${number} hochgeladen`, body: `von ${who(req.principal)}${req.body.note ? `\n${req.body.note}` : ''}` });
       return toVersion(loadVersion(req.projectId, id));
     });
 
@@ -223,6 +230,8 @@ export default defineServerModule({
         req.principal.kind, req.principal.id, who(req.principal), new Date().toISOString());
       touch(it.id);
       ctx.audit.log(req, 'approval.mark', { id: it.id, version: v.number });
+      ctx.notify.send({ projectId: req.projectId, type: 'mark', actor: req.principal, path: `/${it.id}`, groupKey: v.id,
+        title: `${it.title}: neue Anmerkung von ${who(req.principal)}`, body: b.text.slice(0, 400) });
       return toMark(ctx.db.get<MarkRow>('SELECT * FROM m_approvals_marks WHERE id = ?', id)!, req.principal);
     });
 
@@ -279,6 +288,9 @@ export default defineServerModule({
       touch(it.id, b.decision);
       ctx.audit.log(req, b.decision === 'approved' ? 'approval.approved' : 'approval.changes', { id: it.id, version: cur.number, name: b.name });
       ctx.events.emit('approvals.decided', { projectId: req.projectId, itemId: it.id, decision: b.decision, version: cur.number });
+      ctx.notify.send({ projectId: req.projectId, type: 'decided', actor: req.principal, path: `/${it.id}`,
+        title: b.decision === 'approved' ? `${it.title} wurde freigegeben` : `${it.title}: Änderungen gewünscht`,
+        body: `Version ${cur.number}, von ${b.name}${b.comment ? `\n„${b.comment.slice(0, 600)}“` : ''}` });
       return toDecision(ctx.db.get<DecisionRow>('SELECT * FROM m_approvals_decisions WHERE id = ?', id)!, req.principal);
     });
 

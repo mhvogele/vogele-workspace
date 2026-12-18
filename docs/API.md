@@ -41,6 +41,13 @@ Stufen: `view < comment < edit < manage` (manage = VOGELE-Konto mit Projektzugri
 - `GET /api/admin/settings`
 - `PUT /api/admin/settings`
 - `GET /api/admin/audit`
+- `GET /api/notifications` – eigene Benachrichtigungen (`?limit=`, höchstens 100) und Zahl der ungelesenen
+- `POST /api/notifications/read` – `{ ids: [...] }` oder `{ all: true }`
+- `GET /api/me/notification-settings` – je Art: im Workspace / per E-Mail
+- `PUT /api/me/notification-settings` – `{ prefs: [{ type, inApp, email }] }`
+- `GET /api/admin/mail` – SMTP-Einstellungen (Passwort wird nie zurückgegeben)
+- `PUT /api/admin/mail` – `{ host, port, secure, user, from, pass? }` (pass leer = unverändert, null = löschen)
+- `POST /api/admin/mail/test` – Test-E-Mail an die eigene Adresse
 - `GET /api/health`
 
 ## Modul `website`

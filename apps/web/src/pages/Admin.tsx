@@ -11,6 +11,7 @@ export function Admin() {
       <div><p className="label">Workspace</p><h1>Verwaltung</h1></div>
       <Users />
       <Settings />
+      <MailSettings />
       <AuditLog />
     </div>
   );
@@ -101,6 +102,44 @@ function Settings() {
         </Field>
         <ErrorNote error={save.error} />
         <p className="small muted">Version {d.version} · Module: {d.modules.map((m) => `${m.name} ${m.version}`).join(', ')}</p>
+      </div>
+    </Card>
+  );
+}
+
+interface MailCfg { host: string; port: number; secure: boolean; user: string; from: string; passSet: boolean; source: 'settings' | 'env' | 'none'; enabled: boolean }
+
+/** SMTP-Postfach für Benachrichtigungen (z. B. bei Mittwald angelegt) */
+function MailSettings() {
+  const cfg = useLoad(() => api.get<MailCfg>('/api/admin/mail'));
+  const { toast } = useSession();
+  const [f, setF] = useState<(MailCfg & { pass: string }) | null>(null);
+  const v = f ?? (cfg.data ? { ...cfg.data, pass: '' } : null);
+  const save = useAction(async () => {
+    if (!v) return;
+    await api.put('/api/admin/mail', { host: v.host, port: Number(v.port) || 587, secure: v.secure, user: v.user, from: v.from, ...(v.pass ? { pass: v.pass } : {}) });
+    setF(null); await cfg.reload(); toast('Gespeichert');
+  });
+  const test = useAction(async () => { const r = await api.post<{ to: string }>('/api/admin/mail/test'); toast(`Test-E-Mail an ${r.to} gesendet`); });
+  if (!v) return <Card title="E-Mail-Versand">{cfg.loading ? <Spinner /> : <ErrorNote error={cfg.error} />}</Card>;
+  const up = (p: Partial<MailCfg & { pass: string }>) => setF({ ...v, ...p });
+  return (
+    <Card title="E-Mail-Versand" actions={<Badge tone={v.enabled ? 'ok' : 'off'}>{v.enabled ? 'eingerichtet' : 'aus'}</Badge>}>
+      <div className="stack">
+        <p className="muted small">Für Benachrichtigungen per E-Mail. Am einfachsten ein eigenes Postfach anlegen (z. B. workspace@…) und hier dessen SMTP-Daten eintragen. Server, Port und Benutzer stehen beim Hoster in der Übersicht des Postfachs. Jede Person stellt unter „Mein Konto“ selbst ein, was sie bekommt.{v.source === 'env' && ' Zurzeit kommen die Daten aus der Server-Umgebung; Speichern hier hat Vorrang.'}</p>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
+          <Field label="SMTP-Server"><Input value={v.host} placeholder="mail.example.de" onChange={(e) => up({ host: e.target.value })} /></Field>
+          <Field label="Port"><Input type="number" value={v.port} onChange={(e) => up({ port: Number(e.target.value), secure: Number(e.target.value) === 465 ? true : v.secure })} /></Field>
+          <Field label="Benutzer"><Input value={v.user} autoComplete="off" onChange={(e) => up({ user: e.target.value })} /></Field>
+          <Field label="Passwort" hint={v.passSet ? 'Hinterlegt. Leer lassen = unverändert.' : undefined}><Input type="password" autoComplete="new-password" value={v.pass} onChange={(e) => up({ pass: e.target.value })} /></Field>
+          <Field label="Absender" hint="z. B. VOGELE Workspace <workspace@…>"><Input value={v.from} onChange={(e) => up({ from: e.target.value })} /></Field>
+        </div>
+        <Check checked={v.secure} onChange={(x) => up({ secure: x })}>TLS ab Verbindungsbeginn (Port 465). Aus = STARTTLS (Port 587).</Check>
+        <ErrorNote error={save.error ?? test.error} />
+        <div className="row">
+          <Button variant="primary" disabled={!f} busy={save.busy} onClick={() => save.run()}>Speichern</Button>
+          <Button disabled={!v.enabled || !!f} busy={test.busy} onClick={() => test.run()}>Test-E-Mail an mich</Button>
+        </div>
       </div>
     </Card>
   );

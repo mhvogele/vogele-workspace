@@ -123,5 +123,33 @@ CREATE TABLE revisions (
 );
 CREATE INDEX revisions_entity ON revisions(module_id, project_id, kind, entity_id, created_at);
 `
+  },
+  {
+    id: '003-notifications',
+    sql: `
+CREATE TABLE notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  link TEXT NOT NULL DEFAULT '',
+  group_key TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 1,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  read_at TEXT
+);
+CREATE INDEX notifications_user ON notifications(user_id, created_at);
+
+CREATE TABLE notification_prefs (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  in_app INTEGER NOT NULL,
+  email INTEGER NOT NULL,
+  PRIMARY KEY (user_id, type)
+);
+`
   }
 ];

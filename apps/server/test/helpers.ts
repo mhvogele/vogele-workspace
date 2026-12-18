@@ -11,13 +11,14 @@ import { buildApp } from '../src/app';
 import { run } from '../src/db';
 import { hashPassword } from '../src/core/security';
 import type { ClientFactory } from '../src/core/ai';
+import type { MailTransport } from '../src/core/mail';
 
 export const PW = 'geheim-genug-123';
 
-export async function testApp(modules: ServerModule[] = [], opts: { aiFactory?: ClientFactory; config?: Partial<Config> } = {}) {
+export async function testApp(modules: ServerModule[] = [], opts: { aiFactory?: ClientFactory; config?: Partial<Config>; mailTransport?: MailTransport } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'vw-test-'));
   const config = loadConfig({}, { dataDir: dir, webDir: null, testing: true, publicUrl: 'https://ws.test', adminEmail: '', ...opts.config });
-  const { app, core } = await buildApp(config, modules, { aiFactory: opts.aiFactory });
+  const { app, core } = await buildApp(config, modules, { aiFactory: opts.aiFactory, mailTransport: opts.mailTransport });
 
   const user = (email: string, role: 'admin' | 'member' = 'member', name = email.split('@')[0]) => {
     const id = newId();

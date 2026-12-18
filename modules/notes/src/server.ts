@@ -64,6 +64,7 @@ export default defineServerModule({
   description: 'Notizen je Projekt mit Formatierung, Checklisten und Claude-Entwurf.',
   icon: 'note',
   guestLevels: ['view', 'edit'],
+  notifications: [{ type: 'guest-note', label: 'Kunde hat eine Notiz angelegt oder geändert' }],
   migrations: [{
     id: '001-start',
     sql: `CREATE TABLE m_notes_notes (
@@ -106,6 +107,8 @@ export default defineServerModule({
         VALUES (?, ?, ?, ?, 'html', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.projectId, b.title || 'Ohne Titel', cleanHtml(b.body), +b.pinned,
         isStaff(req.principal) ? +b.internal : 0, b.color, b.priority, req.principal.id, who(req.principal), now, who(req.principal), now);
       ctx.audit.log(req, 'note.created', { id, title: b.title });
+      if (!isStaff(req.principal)) ctx.notify.send({ projectId: req.projectId, type: 'guest-note', actor: req.principal, path: `/${id}`, groupKey: id,
+        title: `${who(req.principal)} hat eine Notiz angelegt: ${b.title || 'Ohne Titel'}` });
       const created = load(req.projectId, id, req.principal);
       ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: id, data: snapshot(created), byName: who(req.principal), note: 'Angelegt' });
       return toNote(created);
@@ -122,6 +125,8 @@ export default defineServerModule({
         b.title ?? null, b.body === undefined ? null : cleanHtml(b.body), b.body === undefined ? null : 1, b.pinned === undefined ? null : +b.pinned,
         b.internal === undefined || !isStaff(req.principal) ? null : +b.internal, b.color ?? null, b.priority ?? null, who(req.principal), nextStamp(n.updated_at), n.id);
       ctx.audit.log(req, 'note.updated', { id: n.id });
+      if (!isStaff(req.principal)) ctx.notify.send({ projectId: req.projectId, type: 'guest-note', actor: req.principal, path: `/${n.id}`, groupKey: n.id,
+        title: `${who(req.principal)} hat die Notiz „${b.title ?? n.title}“ geändert` });
       const updated = load(req.projectId, n.id, req.principal);
       ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: n.id, data: snapshot(updated), byName: who(req.principal) });
       return toNote(updated);

@@ -39,6 +39,7 @@ export default defineServerModule({
   description: 'Fragebögen erstellen, per Link teilen und Antworten auswerten.',
   icon: 'form',
   guestLevels: ['view', 'comment'],
+  notifications: [{ type: 'answered', label: 'Neue Antwort auf einen Fragebogen', email: true }],
   migrations: [{
     id: '001-start',
     sql: `CREATE TABLE m_questionnaires_forms (
@@ -207,7 +208,7 @@ export default defineServerModule({
     r.post('/forms/:id/answer', { level: 'comment', body: z.object({ answers: z.record(z.string(), z.unknown()), consent: z.boolean().default(false) }) }, (req) => {
       const f = load(req.projectId, req.params.id, req.principal);
       if (f.status !== 'open') throw conflict('Dieser Fragebogen ist nicht geöffnet.');
-      const id = store(f, req.body.answers, req.body.consent, who(req.principal), isStaff(req.principal) ? 'workspace (VOGELE)' : 'workspace');
+      const id = store(f, req.body.answers, req.body.consent, who(req.principal), isStaff(req.principal) ? 'workspace (VOGELE)' : 'workspace', req.principal);
       ctx.audit.log(req, 'questionnaire.answered', { id: f.id });
       return { ok: true, id, thanks: f.thanks };
     });
@@ -349,7 +350,7 @@ export default defineServerModule({
 
 /** Antwort prüfen und speichern (für Workspace und öffentlichen Link) */
 function makeStore(ctx: ModuleContext) {
-  return function store(f: FormRow, answers: Record<string, unknown>, consent: boolean, respondent: string, via: string) {
+  return function store(f: FormRow, answers: Record<string, unknown>, consent: boolean, respondent: string, via: string, actor: Principal | null = null) {
     if (f.consent_text && !consent) throw badRequest('Bitte stimmen Sie dem Datenschutzhinweis zu.');
     const v = validateAnswers(qsOf(f), answers);
     if (!v.ok) throw badRequest(v.error);
@@ -357,6 +358,8 @@ function makeStore(ctx: ModuleContext) {
     ctx.db.run('INSERT INTO m_questionnaires_responses (id, form_id, project_id, answers, respondent, via, consent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       id, f.id, f.project_id, JSON.stringify(v.answers), respondent.slice(0, 200), via, f.consent_text ? now : null, now);
     ctx.events.emit('questionnaires.answered', { projectId: f.project_id, formId: f.id, responseId: id });
+    ctx.notify.send({ projectId: f.project_id, type: 'answered', actor, path: `/${f.id}`,
+      title: `Neue Antwort: ${f.title}`, body: `${['anonym', 'ohne Namen'].includes(respondent) ? 'Ohne Namen' : `von ${respondent.slice(0, 200)}`} (über ${via})` });
     return id;
   };
 }

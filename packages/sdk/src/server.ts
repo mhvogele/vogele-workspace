@@ -153,6 +153,40 @@ export interface EventBus {
   on(event: string, handler: (payload: Record<string, unknown>) => void): void;
 }
 
+/** Eine Art von Benachrichtigung, die ein Modul verschicken kann. Jede Person stellt selbst ein, ob sie sie bekommt. */
+export interface NotificationType {
+  /** Kurz, eindeutig im Modul, z. B. 'decided' */
+  type: string;
+  /** Für die Einstellungen, z. B. „Freigabe entschieden“ */
+  label: string;
+  /** Kommt standardmäßig auch per E-Mail? (Im Workspace kommt sie immer, wenn nicht abgeschaltet.) */
+  email?: boolean;
+}
+
+export interface NotifyInput {
+  projectId: string;
+  /** Eine der Arten aus `ServerModule.notifications` */
+  type: string;
+  /** Eine Zeile, z. B. „Logo-Entwurf wurde freigegeben“ */
+  title: string;
+  /** Optionaler Zusatz (reiner Text) */
+  body?: string;
+  /** Ziel innerhalb des Moduls, z. B. '?ziel=abc'. Wird zu /p/<projekt>/<modul><path>. */
+  path?: string;
+  /** Wer es ausgelöst hat. Eine VOGELE-Person bekommt ihre eigene Benachrichtigung nicht. */
+  actor?: Principal | null;
+  /**
+   * Gleiche Schlüssel innerhalb einer Stunde werden zusammengefasst (z. B. viele Text-Änderungen
+   * am selben Block). Dann gibt es keine zweite E-Mail.
+   */
+  groupKey?: string;
+}
+
+export interface NotifyService {
+  /** Benachrichtigt alle VOGELE-Personen mit Zugriff auf das Projekt (nach ihren Einstellungen). Wirft nie. */
+  send(input: NotifyInput): void;
+}
+
 export interface AiService {
   /** Ist Claude im Workspace und in diesem Projekt eingeschaltet und ein Schlüssel hinterlegt? */
   isEnabled(projectId: string): boolean;
@@ -200,6 +234,8 @@ export interface ModuleContext {
   readonly audit: AuditService;
   readonly events: EventBus;
   readonly ai: AiService;
+  /** Benachrichtigungen im Workspace und per E-Mail */
+  readonly notify: NotifyService;
   readonly settings: ModuleSettings;
   /** Verlauf: frühere Fassungen von Datensätzen speichern und wiederherstellen */
   readonly history: HistoryService;
@@ -235,6 +271,8 @@ export interface ServerModule {
   /** Stufen, die Kundenzugänge bekommen können. Leer = Modul ist nur für VOGELE. */
   guestLevels: Level[];
   migrations: Migration[];
+  /** Arten von Benachrichtigungen, die dieses Modul verschickt */
+  notifications?: NotificationType[];
   routes?(r: ModuleRouter, ctx: ModuleContext): void;
   publicRoutes?(r: PublicRouter, ctx: ModuleContext): void;
   /** Wird aufgerufen, bevor ein Projekt endgültig gelöscht wird. Dateien löscht der Kern. */
