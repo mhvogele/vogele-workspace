@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import vspace from '../src/server';
-import { cleanText, renderHtml } from '../src/config';
+import { cleanText, renderHtml, titleFromFile } from '../src/config';
 import { loadFramework, parseTeam, splitConfig } from '../src/framework';
 import { crc32 } from '../src/zip';
 import { project, testApp } from '../../../apps/server/test/helpers';
@@ -66,6 +66,11 @@ describe('Framework bleibt unverändert', () => {
     // kein vorzeitiges Ende des Skripts durch Text
     expect(html.slice(before.length, html.length - after.length)).not.toContain('</script>');
     expect(configOf(html).stations[0].text).toBe('</script><script>alert(1)</script>');
+  });
+
+  it('macht aus Dateinamen lesbare Folientitel', () => {
+    expect(titleFromFile('01 Titel_Seite.PNG')).toBe('Titel Seite');
+    expect(titleFromFile('123.png')).toBe('Folie');
   });
 
   it('lässt nur die erlaubte Auszeichnung durch', () => {
@@ -138,6 +143,30 @@ describe('V-SPACE im Workspace', () => {
     expect(names).toContain(`${folder}/audio/ambient3.mp3`);
     expect(names).toContain(`${folder}/img/team/mh.jpg`);
     expect(names).not.toContain(`${folder}/img/platzhalter.jpg`);
+  });
+
+  it('Bildfolien: hochgeladene PNGs werden ganze Folien, im CONFIG, in der Auslieferung und im Export', async () => {
+    const { a, p, d } = await setup();
+    const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+    const up = await a.upload(`${base(p.id)}/decks/${d.id}/images`, [{ name: '02_Moodboard-final.png', mime: 'image/png', data: PNG }]);
+    expect(up.status).toBe(200);
+    const src = up.json[0].path;
+    const [w, cx, o] = d.stations;
+    const slide = { type: 'image', title: titleFromFile(up.json[0].name), kicker: '', headline: '', src };
+    expect(slide.title).toBe('Moodboard final');
+    const saved = await a.put(`${base(p.id)}/decks/${d.id}`, { ...d, stations: [w, cx, slide, o] });
+    expect(saved.status).toBe(200);
+    expect(saved.json.stations[2]).toMatchObject({ type: 'image', src });
+    const cfg = configOf((await a.get(d.viewUrl)).body);
+    expect(cfg.stations[2]).toMatchObject({ type: 'image', src, title: 'Moodboard final' });
+    expect((await a.get(`${d.viewUrl}${src}`)).headers['content-type']).toBe('image/png');
+    // unbekannte Bilder und Pfad-Tricks werden abgelehnt
+    expect((await a.put(`${base(p.id)}/decks/${d.id}`, { ...saved.json, stations: [w, { ...slide, src: 'img/gibtsnicht.png' }, o] })).status).toBe(400);
+    expect((await a.put(`${base(p.id)}/decks/${d.id}`, { ...saved.json, stations: [w, { ...slide, src: '../config.php' }, o] })).status).toBe(400);
+    // verwendetes Bild bleibt geschützt und kommt in den Export
+    expect((await a.del(`${base(p.id)}/decks/${d.id}/images/${saved.json.images[0].id}`)).status).toBe(400);
+    const names = listZip((await a.get(`${base(p.id)}/decks/${d.id}/export.zip`)).raw);
+    expect(names.some((n) => n.endsWith(`/${src}`))).toBe(true);
   });
 
   it('Kunden sehen nur freigeschaltete Präsentationen; öffentlicher Link mit Ablauf', async () => {

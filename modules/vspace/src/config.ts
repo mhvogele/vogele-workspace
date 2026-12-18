@@ -27,8 +27,24 @@ export const cxStation = z.object({
 export const outroStation = z.object({
   type: z.literal('outro'), title: txt(80), kicker: txt(80), headline: txt(300), text: txt(2000)
 });
-export const station = z.discriminatedUnion('type', [welcomeStation, cxStation, outroStation]);
+/** Bildfolie: ein fertig gestaltetes Bild (z. B. PNG-Export aus dem Layout) füllt die ganze Folie. Am besten 16:9, 1920 × 1080 px. */
+export const imageStation = z.object({
+  type: z.literal('image'), title: txt(80), kicker: txt(80), headline: txt(300),
+  src: z.string().regex(/^img\/[a-zA-Z0-9._-]+$/)
+});
+export const station = z.discriminatedUnion('type', [welcomeStation, cxStation, imageStation, outroStation]);
 export type Station = z.infer<typeof station>;
+
+/** Das Bild, das eine Station verwendet (Inhaltsfolie mit Bild oder Bildfolie) */
+export function stationImage(s: Station): string | undefined {
+  return s.type === 'cx' ? s.image : s.type === 'image' ? s.src : undefined;
+}
+
+/** Folientitel aus einem Dateinamen: „02_Moodboard-final.png“ → „Moodboard final“ */
+export function titleFromFile(name: string): string {
+  const t = name.replace(/\.[a-z0-9]+$/i, '').replace(/^[\d\s._-]+/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return (t || 'Folie').slice(0, 80);
+}
 
 export const deckInput = z.object({
   title: z.string().trim().min(1).max(200),
@@ -73,7 +89,7 @@ export function cleanText(s: string): string {
 export function cleanStation(s: Station): Station {
   const c = (v: unknown): any => typeof v === 'string' ? cleanText(v) : Array.isArray(v) ? v.map(c) : v;
   const out: any = {};
-  for (const [k, v] of Object.entries(s)) out[k] = k === 'type' || k === 'layout' || k === 'image' ? v : c(v);
+  for (const [k, v] of Object.entries(s)) out[k] = k === 'type' || k === 'layout' || k === 'image' || k === 'src' ? v : c(v);
   return out;
 }
 

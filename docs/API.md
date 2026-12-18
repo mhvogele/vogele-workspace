@@ -152,6 +152,8 @@ Geschützt unter `/api/p/:projectId/m/vspace`:
 - `GET /decks/:id/export.zip` – ab Stufe `manage`
 - `POST /decks/:id/draft` – ab Stufe `manage`
 
+Stationstypen im Feld `stations`: `welcome` (genau eine, zuerst), `cx` (Inhaltsfolie), `image` (Bildfolie: `src` = `img/<datei>` aus dem Bild-Upload, füllt die ganze Folie; `title`, `kicker`, `headline` optional) und `outro` (genau eine, zuletzt). Die Oberfläche lädt für „Folien aus Bildern“ zuerst die Bilder über `/decks/:id/images` hoch und speichert dann mit `PUT /decks/:id`.
+
 Öffentlich unter `/api/public/m/vspace`:
 
 - `GET /s/:token`

@@ -150,8 +150,21 @@ try {
   await page.getByRole('button', { name: 'Neue Präsentation' }).click();
   await page.getByLabel('Thema / Projekt').fill('Markenstrategie');
   await page.getByRole('button', { name: 'Anlegen' }).click();
-  await page.getByText('Stationen', { exact: true }).waitFor();
+  await page.getByText('Folien aus Bildern').waitFor();
   const frame = page.frameLocator('iframe[title="Vorschau"]');
+  await frame.locator('#nextBtn').waitFor({ state: 'attached' });
+
+  step('V-SPACE: Folien aus Bildern');
+  // zwei fertig gestaltete 16:9-Folien als PNG erzeugen
+  const slidePage = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const slidePng = async (title, bg) => { await slidePage.setContent(`<body style="margin:0;background:${bg};color:#fff;font:700 120px sans-serif;display:grid;place-items:center;height:100vh">${title}</body>`); return slidePage.screenshot(); };
+  const slides = [{ name: '01_Moodboard.png', mimeType: 'image/png', buffer: await slidePng('Moodboard', '#2d3f54') }, { name: '02_Logo-Entwurf.png', mimeType: 'image/png', buffer: await slidePng('Logo-Entwurf', '#028183') }];
+  await slidePage.close();
+  await page.locator('.vs-drop input[type=file]').setInputFiles(slides);
+  await page.getByText('2 Folien hinzugefügt und gespeichert').waitFor();
+  await page.getByText('Folien (5)').waitFor();
+  await page.locator('.vs-thumb').first().waitFor();
+  if (await page.locator('.vs-thumb').count() !== 2) throw new Error('Bildfolien fehlen in der Liste');
   await frame.locator('#nextBtn').waitFor({ state: 'attached' });
   await page.screenshot({ path: `${OUT}/04-vspace-editor.png` });
 

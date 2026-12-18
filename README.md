@@ -15,7 +15,7 @@ Eine Arbeitsumgebung für Kundenprojekte der Designagentur VOGELE – auf einer 
 | **Notizen** | Markdown-Notizen je Projekt, anheften, intern markieren, Claude schreibt/überarbeitet | ansehen oder eigene Notizen schreiben |
 | **Fragebögen** | Baukasten mit 15 Fragetypen nach LimeSurvey-Vorbild (u. a. Matrix, Rangfolge, Skala, Weiterempfehlung/NPS, Auswahlliste, Zahl), Seiten und Bedingungen („nur zeigen, wenn …“), Darstellung im VOGELE-Briefbogen, Druck/PDF leer oder mit Antwort, öffentlicher Link (Passwort, Ablauf), Auswertung, CSV, Löschfristen, Claude-Entwurf | offene Fragebögen ansehen oder beantworten |
 | **Freigaben** | Entwürfe (PDF/PNG/JPG/WebP) mit Versionen, Markierungen direkt im Bild, Freigabe oder Änderungswunsch, unveränderliches Protokoll | ansehen oder markieren und entscheiden |
-| **V-SPACE** | Präsentationen im V-SPACE-Framework (eingefroren), Stationen-Editor, Bilder, Vorschau, Claude-Entwurf, Kundenlink, ZIP-Export für den Kundenraum | freigeschaltete Präsentationen ansehen |
+| **V-SPACE** | Präsentationen im V-SPACE-Framework (eingefroren), Folien aus Bildern (PNG/JPG per Drag & Drop), Textfolien, Vorschau, Claude-Entwurf, Kundenlink, ZIP-Export für den Kundenraum | freigeschaltete Präsentationen ansehen |
 
 Neue Module (z. B. Wiki, Aufgaben-Board, Zeiterfassung) kommen als eigener Ordner unter `modules/` dazu – siehe [docs/MODULE-ENTWICKELN.md](docs/MODULE-ENTWICKELN.md).
 

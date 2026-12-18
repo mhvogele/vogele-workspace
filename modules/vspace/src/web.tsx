@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { defineWebModule, type ApiClient, type ModuleViewProps } from '@vw/sdk/web';
 import { RichText, useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, FileButton, Input, Modal, Select, Spinner, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
 import type { DeckInput, Station } from './config';
+import './vspace.css';
 
 /** Editor-HTML in die Auszeichnungen, die das Framework kennt: <b>, <em>, <br> */
 const toFw = (html: string) => html
@@ -91,6 +92,11 @@ function DeckWatch({ deck, onBack }: { deck: Deck; onBack: () => void }) {
 
 const TEXT_HINT = "Erlaubt: <b>fett</b>, <em>kursiv</em>, <span class='l'>light</span>, <br> für Zeilenumbruch.";
 
+/** Folientitel aus dem Dateinamen: „02_Moodboard-final.png“ → „Moodboard final“ */
+const titleFromFile = (name: string) => (name.replace(/\.[a-z0-9]+$/i, '').replace(/^[\d\s._-]+/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Folie').slice(0, 80);
+const SLIDE_TYPES = 'image/png,image/jpeg,image/webp';
+const stationLabel = (s: Station) => s.type === 'welcome' ? 'Begrüßung' : s.type === 'outro' ? 'Abschluss' : s.type === 'image' ? 'Bildfolie' : s.layout === 'split' ? 'Text + Bild' : 'Text';
+
 function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onReset, presence }: ModuleViewProps & { deck: Deck; info: Info; onChange: () => void; onReset: () => Promise<void> }) {
   const dialog = useDialog();
   const [d, setD] = useState<DeckInput>(() => ({ title: deck.title, clientName: deck.clientName, anlass: deck.anlass, datum: deck.datum, duration: deck.duration, contact: deck.contact, feedbackTo: deck.feedbackTo, logo: deck.logo, stations: deck.stations }));
@@ -99,7 +105,21 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onR
   const [panel, setPanel] = useState<'share' | 'claude' | 'history' | null>(null);
   const dirty = JSON.stringify(d) !== JSON.stringify({ title: deck.title, clientName: deck.clientName, anlass: deck.anlass, datum: deck.datum, duration: deck.duration, contact: deck.contact, feedbackTo: deck.feedbackTo, logo: deck.logo, stations: deck.stations });
   const viewers = usePresence(presence, `deck:${deck.id}`, dirty);
-  const save = useAction(async () => { await api.put(`/decks/${deck.id}`, { ...d, baseUpdatedAt: deck.updatedAt }); toast('Gespeichert'); setFrameKey((k) => k + 1); onChange(); });
+  const save = useAction(async (data?: DeckInput, msg?: string) => { await api.put(`/decks/${deck.id}`, { ...(data ?? d), baseUpdatedAt: deck.updatedAt }); toast(msg ?? 'Gespeichert'); setFrameKey((k) => k + 1); onChange(); });
+  const [dropOver, setDropOver] = useState(false);
+  /** Jedes Bild wird eine Folie (vor dem Abschluss) und die Präsentation wird direkt gespeichert. */
+  const addImageSlides = useAction(async (files: File[]) => {
+    const imgs = files.filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+    if (!imgs.length) { toast('Bitte PNG, JPG oder WebP wählen.'); return; }
+    if (d.stations.length + imgs.length > 30) { toast(`Höchstens 30 Folien pro Präsentation (jetzt ${d.stations.length}).`); return; }
+    imgs.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+    const up = await api.upload<{ path: string; name: string }[]>(`/decks/${deck.id}/images`, imgs);
+    const added: Station[] = up.map((u) => ({ type: 'image', title: titleFromFile(u.name), kicker: '', headline: '', src: u.path }));
+    const st = [...d.stations]; st.splice(st.length - 1, 0, ...added);
+    const next = { ...d, stations: st };
+    setD(next); setOpen(null);
+    await save.run(next, `${added.length} ${added.length === 1 ? 'Folie' : 'Folien'} hinzugefügt und gespeichert`);
+  });
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); onChange(); });
   const setS = (i: number, s: Partial<Station>) => setD({ ...d, stations: d.stations.map((x, j) => (j === i ? ({ ...x, ...s } as Station) : x)) });
   const move = (i: number, dir: number) => { const st = [...d.stations]; const [s] = st.splice(i, 1); st.splice(i + dir, 0, s); setD({ ...d, stations: st }); };
@@ -126,15 +146,49 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onR
           <Button onClick={() => setPanel('share')}>Teilen</Button>
           <Button variant="ghost" onClick={() => setPanel('history')}>Verlauf</Button>
           <a className="btn" href={deck.exportUrl}>Export (ZIP)</a>
-          <Button variant="primary" busy={save.busy} disabled={!dirty} onClick={() => save.run()}>Speichern</Button>
+          <Button variant="primary" busy={save.busy} disabled={!dirty} onClick={() => save.run(d)}>Speichern</Button>
         </div>
       </div>
       <PresenceBar viewers={viewers} />
-      <ErrorNote error={save.error || act.error} />
+      <ErrorNote error={save.error || act.error || addImageSlides.error} />
       <ConflictHint error={save.error} onReload={onReset} />
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(380px, 520px) minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
         <div className="stack">
-          <Card title="Rahmen">
+          <Card title={`Folien (${d.stations.length})`}>
+            <div className="stack" style={{ gap: 8 }}>
+              <div className={`vs-drop${dropOver ? ' over' : ''}`}
+                onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropOver(true); } }}
+                onDragLeave={() => setDropOver(false)}
+                onDrop={(e) => { e.preventDefault(); setDropOver(false); const f = [...e.dataTransfer.files]; if (f.length) void addImageSlides.run(f); }}>
+                <div><b>Folien aus Bildern</b><div className="small muted">PNG oder JPG hierher ziehen. Jedes Bild wird eine Folie, sortiert nach Dateiname. Am besten 16:9 (1920 × 1080 px), höchstens 8 MB.</div></div>
+                <FileButton accept={SLIDE_TYPES} multiple busy={addImageSlides.busy} onFiles={(f) => void addImageSlides.run(f)}>Bilder wählen</FileButton>
+              </div>
+              {d.stations.map((s, i) => (
+                <div key={i} className="card" style={{ padding: 12, background: 'var(--room2)' }}>
+                  <div className="row-between">
+                    <button className="btn btn-ghost" style={{ padding: 0, border: 0 }} onClick={() => setOpen(open === i ? null : i)}>
+                      <span className="label" style={{ marginRight: 8 }}>{String(i + 1).padStart(2, '0')}</span>{s.type === 'image' && <img className="vs-thumb" src={`${deck.viewUrl}${s.src}`} alt="" />}{s.title || '(ohne Titel)'} <span className="small muted">· {stationLabel(s)}</span>
+                    </button>
+                    {(s.type === 'cx' || s.type === 'image') && <div className="row">
+                      <Button variant="ghost" disabled={i <= 1} onClick={() => move(i, -1)} aria-label="nach oben">↑</Button>
+                      <Button variant="ghost" disabled={i >= d.stations.length - 2} onClick={() => move(i, 1)} aria-label="nach unten">↓</Button>
+                      <Button variant="ghost" onClick={() => { setD({ ...d, stations: d.stations.filter((_, j) => j !== i) }); setOpen(null); }}>×</Button>
+                    </div>}
+                  </div>
+                  {open === i && <StationForm station={s} onChange={(x) => setS(i, x)} images={deck.images} api={api} deckId={deck.id} onUploaded={onChange} />}
+                </div>
+              ))}
+              <div className="row"><span className="label">Textfolie:</span>
+                <Button variant="ghost" onClick={() => addSlide('text')}>+ Text</Button>
+                <Button variant="ghost" onClick={() => addSlide('split')}>+ Text und Bild</Button>
+                <Button variant="ghost" onClick={() => addSlide('formula')}>+ Kernaussage</Button>
+                <Button variant="ghost" onClick={() => addSlide('claim')}>+ Claim</Button>
+                <Button variant="ghost" onClick={() => addSlide('quote')}>+ Langer Text</Button>
+              </div>
+              <p className="small muted">{TEXT_HINT}</p>
+            </div>
+          </Card>
+          <details className="card vs-frame"><summary className="label">Rahmen: Titel, Kunde, Datum, Ansprechpartner, Logo</summary>
             <div className="stack">
               <Field label="Projekt / Thema"><Input value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} /></Field>
               <Field label="Kunde"><Input value={d.clientName} onChange={(e) => setD({ ...d, clientName: e.target.value })} /></Field>
@@ -154,34 +208,7 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onR
                 </div>
               </Field>
             </div>
-          </Card>
-          <Card title="Stationen">
-            <div className="stack" style={{ gap: 8 }}>
-              {d.stations.map((s, i) => (
-                <div key={i} className="card" style={{ padding: 12, background: 'var(--room2)' }}>
-                  <div className="row-between">
-                    <button className="btn btn-ghost" style={{ padding: 0, border: 0 }} onClick={() => setOpen(open === i ? null : i)}>
-                      <span className="label" style={{ marginRight: 8 }}>{String(i + 1).padStart(2, '0')}</span>{s.title || '(ohne Titel)'} <span className="small muted">· {s.type === 'welcome' ? 'Begrüßung' : s.type === 'outro' ? 'Abschluss' : s.layout === 'split' ? 'Text + Bild' : 'Text'}</span>
-                    </button>
-                    {s.type === 'cx' && <div className="row">
-                      <Button variant="ghost" disabled={i <= 1} onClick={() => move(i, -1)} aria-label="nach oben">↑</Button>
-                      <Button variant="ghost" disabled={i >= d.stations.length - 2} onClick={() => move(i, 1)} aria-label="nach unten">↓</Button>
-                      <Button variant="ghost" onClick={() => { setD({ ...d, stations: d.stations.filter((_, j) => j !== i) }); setOpen(null); }}>×</Button>
-                    </div>}
-                  </div>
-                  {open === i && <StationForm station={s} onChange={(x) => setS(i, x)} images={deck.images} api={api} deckId={deck.id} onUploaded={onChange} />}
-                </div>
-              ))}
-              <div className="row"><span className="label">Folie:</span>
-                <Button variant="ghost" onClick={() => addSlide('text')}>+ Text</Button>
-                <Button variant="ghost" onClick={() => addSlide('split')}>+ Text und Bild</Button>
-                <Button variant="ghost" onClick={() => addSlide('formula')}>+ Kernaussage</Button>
-                <Button variant="ghost" onClick={() => addSlide('claim')}>+ Claim</Button>
-                <Button variant="ghost" onClick={() => addSlide('quote')}>+ Langer Text</Button>
-              </div>
-              <p className="small muted">{TEXT_HINT}</p>
-            </div>
-          </Card>
+          </details>
         </div>
         <div className="stack" style={{ position: 'sticky', top: 80 }}>
           <div className="row-between"><span className="label">Vorschau {dirty && '(erst nach dem Speichern aktuell)'}</span><a className="small" href={deck.viewUrl} target="_blank" rel="noopener">Vollbild ↗</a></div>
@@ -199,7 +226,13 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onR
           onClose={() => setPanel(null)} />
       )}
       {panel === 'share' && <SharePanel deck={deck} api={api} onClose={() => setPanel(null)} act={act.run} />}
-      {panel === 'claude' && <ClaudePanel deck={deck} api={api} onClose={() => setPanel(null)} onApply={(stations) => { setD({ ...d, stations }); setPanel(null); toast('Entwurf übernommen – prüfen und speichern'); }} />}
+      {panel === 'claude' && <ClaudePanel deck={deck} api={api} imageSlides={d.stations.filter((s) => s.type === 'image').length} onClose={() => setPanel(null)} onApply={(stations, mode) => {
+        const keep = d.stations.filter((s) => s.type === 'image');
+        const drafted = stations.filter((s) => s.type === 'cx');
+        const next = mode === 'replace' ? [stations[0], ...drafted, ...keep, stations[stations.length - 1]]
+          : [...d.stations.slice(0, -1), ...drafted, d.stations[d.stations.length - 1]];
+        setD({ ...d, stations: next.slice(0, 30) }); setPanel(null); toast('Entwurf übernommen – prüfen und speichern');
+      }} />}
       {/* Löschen bewusst unten und abgesetzt */}
       <div><Button variant="danger" onClick={() => act.run(async () => { if (await dialog.confirm('Präsentation löschen?', { danger: true })) { await api.del(`/decks/${deck.id}`); navigate(''); } })}>Präsentation löschen</Button>
         <Button variant="ghost" onClick={() => act.run(async () => { const c = await api.post<Deck>(`/decks/${deck.id}/duplicate`); navigate(c.id); })}>Duplizieren</Button></div>
@@ -208,14 +241,27 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onR
 }
 
 function StationForm({ station: s, onChange, images, api, deckId, onUploaded }: { station: Station; onChange: (s: Partial<Station>) => void; images: Deck['images']; api: ApiClient; deckId: string; onUploaded: () => void }) {
-  const up = useAction(async (files: File[]) => { const r = await api.upload<{ path: string }[]>(`/decks/${deckId}/images`, files); onChange({ image: r[0].path } as Partial<Station>); onUploaded(); });
+  const up = useAction(async (files: File[]) => { const r = await api.upload<{ path: string }[]>(`/decks/${deckId}/images`, files.slice(0, 1)); onChange((s.type === 'image' ? { src: r[0].path } : { image: r[0].path }) as Partial<Station>); onUploaded(); });
   return (
     <div className="stack" style={{ marginTop: 12 }}>
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
         <Field label="Titel (Navigation)"><Input value={s.title} onChange={(e) => onChange({ title: e.target.value })} /></Field>
-        {s.type !== 'welcome' && <Field label="Kicker"><Input value={(s as any).kicker ?? ''} onChange={(e) => onChange({ kicker: e.target.value } as any)} /></Field>}
+        {s.type !== 'welcome' && <Field label={s.type === 'image' ? 'Kicker (unten links)' : 'Kicker'}><Input value={(s as any).kicker ?? ''} onChange={(e) => onChange({ kicker: e.target.value } as any)} /></Field>}
       </div>
-      {s.type !== 'cx' ? (
+      {s.type === 'image' ? (
+        <>
+          <Field label="Text auf dem Bild (optional)" hint="Meist leer lassen, wenn das Bild schon fertig gestaltet ist."><Input value={s.headline} onChange={(e) => onChange({ headline: e.target.value })} /></Field>
+          <Field label="Bild">
+            <div className="row">
+              <Select value={s.src} onChange={(e) => onChange({ src: e.target.value } as Partial<Station>)} style={{ flex: 1 }}>
+                {images.map((i) => <option key={i.id} value={i.path}>{i.name}</option>)}
+              </Select>
+              <FileButton accept={SLIDE_TYPES} busy={up.busy} onFiles={(f) => up.run(f)}>Ersetzen</FileButton>
+            </div>
+          </Field>
+          <ErrorNote error={up.error} />
+        </>
+      ) : s.type !== 'cx' ? (
         <>
           <Field label="Headline"><Input value={s.headline} onChange={(e) => onChange({ headline: e.target.value })} /></Field>
           <Field label="Text"><RichText mode="inline" tools={FW_TOOLS} value={s.text} onChange={(h) => onChange({ text: toFw(h) })} label="Text" /></Field>
@@ -270,7 +316,7 @@ function SharePanel({ deck, api, onClose, act }: { deck: Deck; api: ApiClient; o
   );
 }
 
-function ClaudePanel({ deck, api, onClose, onApply }: { deck: Deck; api: ApiClient; onClose: () => void; onApply: (s: Station[]) => void }) {
+function ClaudePanel({ deck, api, imageSlides, onClose, onApply }: { deck: Deck; api: ApiClient; imageSlides: number; onClose: () => void; onApply: (s: Station[], mode: 'replace' | 'append') => void }) {
   const [briefing, setBriefing] = useState('');
   const [slides, setSlides] = useState(5);
   const [result, setResult] = useState<Station[] | null>(null);
@@ -293,7 +339,11 @@ function ClaudePanel({ deck, api, onClose, onApply }: { deck: Deck; api: ApiClie
               </div>
             ))}
           </div>
-          <div className="row"><Button variant="primary" onClick={() => onApply(result)}>Alle Stationen ersetzen</Button><span className="small muted">Die bisherigen Stationen werden erst beim Speichern überschrieben.</span></div>
+          <div className="row">
+            <Button variant="primary" onClick={() => onApply(result, 'replace')}>{imageSlides ? 'Textfolien ersetzen' : 'Alle Folien ersetzen'}</Button>
+            <Button onClick={() => onApply(result, 'append')}>Als neue Folien anhängen</Button>
+          </div>
+          <p className="small muted">{imageSlides ? `Ihre ${imageSlides} Bildfolien bleiben erhalten. ` : ''}Gespeichert wird erst mit „Speichern“.</p>
         </>
       )}
     </Modal>

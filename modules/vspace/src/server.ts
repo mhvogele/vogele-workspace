@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { assertFresh, badRequest, defineServerModule, HttpError, nextStamp, notFound, raw, secureToken, type ModuleContext } from '@vw/sdk/server';
 import { newId, type Principal } from '@vw/sdk/shared';
 import { contentType, loadFramework, type Framework } from './framework';
-import { deckInput, renderHtml, slugify, toConfig, toMeta, type DeckInput, type Station } from './config';
+import { deckInput, renderHtml, slugify, stationImage, toConfig, toMeta, type DeckInput, type Station } from './config';
 import { zip } from './zip';
 
 interface DeckRow {
@@ -99,7 +99,7 @@ export default defineServerModule({
     const save = (d: DeckRow, data: DeckInput, p: Principal, note?: string) => {
       if (!fw().team.some((t) => t.key === data.contact)) throw badRequest('Unbekannter Ansprechpartner.');
       const known = new Set(images(d.id).map((i) => `img/${i.name}`));
-      for (const s of data.stations) if (s.type === 'cx' && s.image && !known.has(s.image) && s.image !== 'img/platzhalter.jpg') throw badRequest(`Bild ${s.image} gibt es in dieser Präsentation nicht.`);
+      for (const s of data.stations) { const img = stationImage(s); if (img && !known.has(img) && img !== 'img/platzhalter.jpg') throw badRequest(`Bild ${img} gibt es in dieser Präsentation nicht.`); }
       ctx.db.run('UPDATE m_vspace_decks SET data = ?, updated_by_name = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), who(p), nextStamp(d.updated_at), d.id);
       ctx.history.record({ projectId: d.project_id, kind: 'deck', entityId: d.id, data, byName: who(p), note });
     };
@@ -204,7 +204,7 @@ export default defineServerModule({
       const img = ctx.db.get<ImageRow>('SELECT * FROM m_vspace_images WHERE id = ? AND deck_id = ?', req.params.iid, d.id);
       if (!img) throw notFound('Bild nicht gefunden.');
       const data = JSON.parse(d.data) as DeckInput;
-      if (data.stations.some((s) => s.type === 'cx' && s.image === `img/${img.name}`)) throw badRequest('Das Bild wird noch in einer Station verwendet.');
+      if (data.stations.some((s) => stationImage(s) === `img/${img.name}`)) throw badRequest('Das Bild wird noch in einer Station verwendet.');
       ctx.db.run('DELETE FROM m_vspace_images WHERE id = ?', img.id);
       ctx.files.remove(img.file_id);
       return { ok: true };
@@ -245,7 +245,7 @@ export default defineServerModule({
       const folder = `${data.datum.slice(0, 7)}-${slugify(data.title)}`;
       const config = toConfig(data, d.id.slice(0, 6));
       const contact = fw().team.find((t) => t.key === data.contact);
-      const used = new Set(data.stations.flatMap((s) => (s.type === 'cx' && s.image ? [s.image] : [])));
+      const used = new Set(data.stations.flatMap((s) => { const img = stationImage(s); return img ? [img] : []; }));
       const entries = [
         { name: `${folder}/index.html`, data: renderHtml(fw().before, fw().after, config) },
         { name: `${folder}/meta.json`, data: JSON.stringify(toMeta(data, contact?.name ?? '', fw().version, config.id), null, 2) + '\n' },
