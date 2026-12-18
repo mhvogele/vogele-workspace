@@ -16,7 +16,7 @@ const from = path.resolve(src, 'praesentation');
 const to = path.resolve('modules/vspace/assets/framework');
 if (!existsSync(path.join(from, 'index.html'))) { console.error(`Keine Präsentation gefunden unter ${from}`); process.exit(1); }
 
-const html = readFileSync(path.join(from, 'index.html'), 'utf8');
+const html = readFileSync(path.join(from, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 if (!html.includes('const CONFIG = {') || !html.includes('\n};\n</script>')) { console.error('CONFIG-Block nicht gefunden – Framework-Format geändert? Abbruch.'); process.exit(1); }
 if (!html.includes('const TEAM = {')) { console.error('TEAM-Block nicht gefunden. Abbruch.'); process.exit(1); }
 

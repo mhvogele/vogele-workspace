@@ -26,21 +26,21 @@ describe('Verlauf', () => {
   it('G-15: Notiz – jede Speicherung ist eine Fassung, Wiederherstellen erzeugt eine neue', async () => {
     const { A, P } = await setup();
     const base = m(P.id, 'notes');
-    let n = (await A.post(`${base}/notes`, { title: 'Text', body: 'eins' })).json;
-    n = (await A.put(`${base}/notes/${n.id}`, { body: 'zwei', baseUpdatedAt: n.updatedAt })).json;
-    n = (await A.put(`${base}/notes/${n.id}`, { body: 'drei', baseUpdatedAt: n.updatedAt })).json;
+    let n = (await A.post(`${base}/notes`, { title: 'Text', body: '<p>eins</p>' })).json;
+    n = (await A.put(`${base}/notes/${n.id}`, { body: '<p>zwei</p>', baseUpdatedAt: n.updatedAt })).json;
+    n = (await A.put(`${base}/notes/${n.id}`, { body: '<p>drei</p>', baseUpdatedAt: n.updatedAt })).json;
     const list = (await A.get(`${base}/notes/${n.id}/history`)).json;
     expect(list).toHaveLength(3);
     expect(list[0].byName).toBe('Anna');
     const first = list[2];
-    expect((await A.get(`${base}/notes/${n.id}/history/${first.id}`)).json.data.body).toBe('eins');
+    expect((await A.get(`${base}/notes/${n.id}/history/${first.id}`)).json.data.body).toBe('<p>eins</p>');
     const restored = await A.post(`${base}/notes/${n.id}/restore/${first.id}`, { baseUpdatedAt: n.updatedAt });
-    expect(restored.json.body).toBe('eins');
+    expect(restored.json.body).toBe('<p>eins</p>');
     const after = (await A.get(`${base}/notes/${n.id}/history`)).json;
     expect(after).toHaveLength(4);
     expect(after[0].note).toMatch(/Wiederhergestellt/);
     // „drei“ bleibt im Verlauf erhalten
-    expect((await A.get(`${base}/notes/${n.id}/history/${after[1].id}`)).json.data.body).toBe('drei');
+    expect((await A.get(`${base}/notes/${n.id}/history/${after[1].id}`)).json.data.body).toBe('<p>drei</p>');
     // Wiederherstellen mit altem Stand gibt 409
     expect((await A.post(`${base}/notes/${n.id}/restore/${first.id}`, { baseUpdatedAt: n.updatedAt })).status).toBe(409);
   });

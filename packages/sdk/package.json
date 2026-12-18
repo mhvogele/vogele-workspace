@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Vertrag zwischen Kern und Modulen (Server und Oberfläche)",
-  "exports": { "./server": "./src/server.ts", "./web": "./src/web.ts", "./shared": "./src/shared.ts" }
+  "description": "Vertrag zwischen Kern und Modulen (Server und Oberfl\u00e4che)",
+  "exports": {
+    "./server": "./src/server.ts",
+    "./web": "./src/web.ts",
+    "./shared": "./src/shared.ts",
+    "./html": "./src/html.ts"
+  }
 }

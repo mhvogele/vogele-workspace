@@ -183,3 +183,4 @@ export function Markdown({ text }: { text: string }) {
 export { DialogProvider, useDialog, ConflictHint, type Dialogs } from './dialogs';
 export { usePresence, PresenceBar, type Viewer } from './presence';
 export { HistoryPanel, type RevisionInfo } from './history';
+export { RichText, RichView } from './richtext';

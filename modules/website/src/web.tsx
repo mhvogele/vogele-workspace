@@ -89,7 +89,7 @@ function WebsiteView({ api, level, principal, subpath, navigate, aiEnabled, toas
   const blank = s.pages.length === 1 && s.blocks.length === 0;
 
   return (
-    <div className="stack ws-module">
+    <div className={`stack ws-module${mode === 'map' ? ' full-bleed' : ''}`}>
       <div className="row-between">
         <Tabs value={mode} onChange={(m) => go(m, sel.page, sel.block)} items={[{ id: 'map', label: 'Sitemap' }, { id: 'texts', label: 'Texte' }]} />
         <div className="row">

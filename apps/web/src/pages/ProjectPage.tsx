@@ -38,14 +38,14 @@ export function ProjectPage() {
   const go = (id: string) => nav(`/p/${p.slug}/${id}`);
   const mod = webModule(section);
   return (
-    <div className="stack">
+    <div className="stack project-page">
       <div className="project-head">
         <div>
           <p className="label"><span className="project-dot" style={{ background: p.color }} />{p.client || 'Projekt'}{p.archived && ' · archiviert'}</p>
           <h1>{p.name}</h1>
         </div>
+        {tabs.length > 0 && <Tabs value={section} onChange={go} items={tabs} />}
       </div>
-      {tabs.length > 0 && <Tabs value={section} onChange={go} items={tabs} />}
       {section === 'einstellungen' && d.canManage ? (
         <ProjectSettings data={d} onChange={data.reload} />
       ) : mod && d.levels[section] && d.levels[section] !== 'none' ? (

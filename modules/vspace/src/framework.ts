@@ -39,7 +39,9 @@ export function splitConfig(html: string): { before: string; config: string; aft
 export function loadFramework(assetsDir: string): Framework {
   const dir = path.join(assetsDir, 'framework');
   const meta = JSON.parse(readFileSync(path.join(assetsDir, 'FRAMEWORK.json'), 'utf8'));
-  const html = readFileSync(path.join(dir, 'index.html'), 'utf8');
+  // Git unter Windows (core.autocrlf) macht aus LF beim Auschecken CRLF. Die Prüfsumme gilt für den
+  // Inhalt, nicht für die Zeilenenden: deshalb vor dem Vergleich auf LF vereinheitlichen.
+  const html = readFileSync(path.join(dir, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
   const sum = createHash('sha256').update(html).digest('hex');
   if (sum !== meta.indexSha256) {
     throw new Error('V-SPACE: Das Framework wurde verändert (Prüfsumme passt nicht). Bitte nur über „npm run vspace:update“ aktualisieren.');

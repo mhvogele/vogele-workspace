@@ -101,7 +101,7 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onR
     const r = new FileReader(); r.onload = () => setD((x) => ({ ...x, logo: String(r.result) })); r.readAsDataURL(f);
   };
   return (
-    <div className="stack">
+    <div className="stack full-bleed">
       <div className="row-between">
         <div className="row"><Button variant="ghost" onClick={() => navigate('')}>← Alle Präsentationen</Button><h2 style={{ margin: 0 }}>{deck.title}</h2>{deck.visible ? <Badge tone="ok">für Kunden sichtbar</Badge> : <Badge>intern</Badge>}</div>
         <div className="row">
@@ -115,7 +115,7 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onR
       <PresenceBar viewers={viewers} />
       <ErrorNote error={save.error || act.error} />
       <ConflictHint error={save.error} onReload={onReset} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(360px, 460px) minmax(0, 1fr)', gap: 24, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(380px, 520px) minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
         <div className="stack">
           <Card title="Rahmen">
             <div className="stack">

@@ -138,9 +138,9 @@ export async function seedDemo(app: FastifyInstance, core: Core) {
 
   // Notizen
   const N = `/api/p/${p1.id}/m/notes`;
-  await c.post(`${N}/notes`, { title: 'Briefing Relaunch', pinned: true, body: '# Ziel\n\n**Mehr qualifizierte Anfragen** aus Einkauf und Entwicklung.\n\n## Zielgruppen\n- Einkäufer OEM und Tier 1\n- Architekten und Fassadenbauer\n- Bewerberinnen und Bewerber\n\n## Termine\n- Sitemap final: KW 2\n- Texte: KW 5\n- Go-live: [Termin offen]' });
-  await c.post(`${N}/notes`, { title: 'Protokoll Kick-off', body: '- Sprache der Website: Englisch, Deutsch folgt\n- Bildmaterial liefert Nordwerk bis Ende Januar\n- Referenzen nur nach Freigabe nennen' });
-  await c.post(`${N}/notes`, { title: 'Kalkulation (intern)', internal: true, body: 'Konzept 3 Tage · Texte 5 Tage · Design 8 Tage. Kunde sieht diese Notiz nicht.' });
+  await c.post(`${N}/notes`, { title: 'Briefing Relaunch', pinned: true, body: '<h2>Ziel</h2><p><strong>Mehr qualifizierte Anfragen</strong> aus Einkauf und Entwicklung.</p><h3>Zielgruppen</h3><ul><li>Einkäufer OEM und Tier 1</li><li>Architekten und Fassadenbauer</li><li>Bewerberinnen und Bewerber</li></ul><h3>Termine</h3><ul class="todo"><li class="done">Kick-off</li><li>Sitemap final: KW 2</li><li>Texte: KW 5</li><li>Go-live: [Termin offen]</li></ul>' });
+  await c.post(`${N}/notes`, { title: 'Protokoll Kick-off', body: '<ul><li>Sprache der Website: Englisch, Deutsch folgt</li><li>Bildmaterial liefert Nordwerk bis Ende Januar</li><li>Referenzen nur nach Freigabe nennen</li></ul>' });
+  await c.post(`${N}/notes`, { title: 'Kalkulation (intern)', internal: true, body: '<p>Konzept 3 Tage · Texte 5 Tage · Design 8 Tage.</p><p><em>Kunde sieht diese Notiz nicht.</em></p>' });
 
   // Fragebogen, geöffnet, mit einer Antwort
   const Q = `/api/p/${p1.id}/m/questionnaires`;

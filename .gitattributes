@@ -1,0 +1,13 @@
+# Zeilenenden im Repository immer LF, auch unter Windows (sonst passt u. a. die
+# Prüfsumme des V-SPACE-Frameworks nicht mehr).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.woff binary
+*.woff2 binary
+*.mp3 binary
+*.ico binary
+*.pdf binary

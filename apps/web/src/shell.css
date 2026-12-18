@@ -1,19 +1,26 @@
 .shell { min-height: 100%; display: flex; flex-direction: column; }
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 28px; border-bottom: 1px solid var(--line); background: var(--room); position: sticky; top: 0; z-index: 20; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--room); position: sticky; top: 0; z-index: 20; }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-size: 15px; letter-spacing: .02em; }
 .brand b { letter-spacing: .14em; }
 .topnav { display: flex; align-items: center; gap: 6px; }
 .topnav a { text-decoration: none; color: var(--mut); padding: 8px 12px; font-weight: 600; font-size: 14px; }
 .topnav a:hover, .topnav a.active { color: var(--on); }
-.main { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 32px 28px 64px; }
-.foot { padding: 18px 28px; border-top: 1px solid var(--line); }
+.main { flex: 1; width: 100%; max-width: 1600px; margin: 0 auto; padding: 16px 24px 32px; }
+/* Sitemap und V-SPACE-Editor nutzen die ganze Fensterbreite */
+.main:has(.full-bleed) { max-width: none; padding: 12px 16px 16px; }
+.main:has(.full-bleed) .foot, .shell:has(.full-bleed) > .foot { display: none; }
+.foot { padding: 10px 20px; font-size: 12px; border-top: 1px solid var(--line); }
 
 .auth { min-height: 100%; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at 50% 30%, #1d1e1e 0%, var(--room) 60%); }
 .auth-box { width: min(420px, 100%); display: flex; flex-direction: column; gap: 16px; }
 .auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .auth-brand b { letter-spacing: .16em; }
 
-.project-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 8px; flex-wrap: wrap; }
+.project-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.project-head h1 { font-size: 22px; margin: 0 0 10px; line-height: 1.2; }
+.project-head .label { margin: 0 0 2px; }
+.project-head .tabs { border-bottom: 0; margin-bottom: -1px; }
+.project-page { gap: 14px; }
 .project-dot { width: 12px; height: 12px; display: inline-block; margin-right: 10px; vertical-align: middle; }
 .project-card { cursor: pointer; display: flex; flex-direction: column; gap: 6px; border-top: 4px solid var(--c, var(--line)); text-decoration: none; }
 .project-card:hover { border-color: var(--mut); border-top-color: var(--c, var(--mut)); }
@@ -27,3 +34,4 @@
 .bubble { padding: 10px 12px; background: var(--surface2); font-size: 14px; white-space: pre-wrap; }
 .bubble.me { background: var(--paper); color: var(--ink); align-self: flex-end; max-width: 85%; }
 .assistant-form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+.tabs { margin-bottom: 0; }

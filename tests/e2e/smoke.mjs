@@ -110,11 +110,15 @@ try {
 
   step('Notiz schreiben');
   await page.getByRole('tab', { name: 'Notizen' }).click();
-  await page.getByRole('button', { name: 'Neue Notiz' }).click();
+  await page.getByText('Notiz schreiben …').click();
   await page.getByLabel('Titel').fill('Briefing');
-  await page.locator('textarea').first().fill('# Ziel\n\n**Mehr Anfragen** über die Website\n- Zielgruppe Einkauf');
-  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
-  await page.locator('.toast', { hasText: 'Gespeichert' }).waitFor();
+  await page.locator('.nt-compose .rt-edit').click();
+  await page.keyboard.type('Mehr Anfragen über die Website');
+  await page.getByRole('button', { name: '☑ Checkliste' }).click();
+  await page.keyboard.type('Zielgruppe klären');
+  await page.locator('.nt-compose').getByRole('button', { name: 'Speichern', exact: true }).click();
+  await page.locator('.toast', { hasText: 'Notiz angelegt' }).waitFor();
+  await page.locator('.nt-card', { hasText: 'Briefing' }).locator('ul.todo li', { hasText: 'Zielgruppe klären' }).waitFor();
   await page.screenshot({ path: `${OUT}/02-notizen.png` });
 
   step('Fragebogen bauen und öffnen');

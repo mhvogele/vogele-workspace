@@ -1,5 +1,6 @@
 /**
- * Modul „Notizen“: Notizen je Projekt (Markdown), anheftbar, mit Claude-Textentwurf.
+ * Modul „Notizen“: Notizen je Projekt (WYSIWYG, gespeichert als bereinigtes HTML), anheftbar,
+ * mit Checklisten und Claude-Textentwurf. Alte Notizen (format = 'md') werden beim Lesen umgewandelt.
  *
  * Kunden können Notizen sehen (view), kommentieren gibt es hier nicht; mit `edit`
  * dürfen sie eigene Notizen schreiben. Interne Notizen (internal = 1) sieht nur VOGELE.
@@ -7,14 +8,20 @@
 import { z } from 'zod';
 import { assertFresh, defineServerModule, forbidden, nextStamp, notFound } from '@vw/sdk/server';
 import { newId, type Principal } from '@vw/sdk/shared';
+import { cleanHtml, isHtml, mdToHtml, textOf } from '@vw/sdk/html';
 
 interface NoteRow {
-  id: string; project_id: string; title: string; body: string; pinned: number; internal: number;
+  id: string; project_id: string; title: string; body: string; format: string; pinned: number; internal: number;
   created_by: string; created_by_name: string; created_at: string; updated_by_name: string; updated_at: string;
 }
 
+/** Text als HTML, auch bei alten Markdown-Notizen */
+const bodyOf = (r: { body: string; format?: string }) => (r.format === 'md' ? mdToHtml(r.body) : r.body);
+/** Text aus einer älteren Fassung (kann noch Markdown sein) */
+const asHtml = (s: string) => (isHtml(s) ? cleanHtml(s) : mdToHtml(s));
+
 const toNote = (r: NoteRow) => ({
-  id: r.id, title: r.title, body: r.body, pinned: !!r.pinned, internal: !!r.internal,
+  id: r.id, title: r.title, body: bodyOf(r), pinned: !!r.pinned, internal: !!r.internal,
   createdBy: r.created_by, createdByName: r.created_by_name, createdAt: r.created_at, updatedByName: r.updated_by_name, updatedAt: r.updated_at
 });
 
@@ -36,7 +43,7 @@ const noteUpdate = z.object({
 
 const isStaff = (p: Principal) => p.kind === 'user';
 /** Was im Verlauf von einer Notiz gespeichert wird */
-const snapshot = (n: NoteRow) => ({ title: n.title, body: n.body, pinned: !!n.pinned, internal: !!n.internal });
+const snapshot = (n: NoteRow) => ({ title: n.title, body: bodyOf(n), pinned: !!n.pinned, internal: !!n.internal });
 type Snapshot = ReturnType<typeof snapshot>;
 const who = (p: Principal) => p.name || p.email;
 
@@ -44,7 +51,7 @@ export default defineServerModule({
   id: 'notes',
   name: 'Notizen',
   version: '1.0.0',
-  description: 'Notizen und Texte je Projekt, mit Markdown und Claude-Entwurf.',
+  description: 'Notizen je Projekt mit Formatierung, Checklisten und Claude-Entwurf.',
   icon: 'note',
   guestLevels: ['view', 'edit'],
   migrations: [{
@@ -55,6 +62,9 @@ export default defineServerModule({
       created_by TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL,
       updated_by_name TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE INDEX m_notes_notes_project ON m_notes_notes(project_id, pinned, updated_at)`
+  }, {
+    id: '002-html',
+    sql: `ALTER TABLE m_notes_notes ADD COLUMN format TEXT NOT NULL DEFAULT 'md'`
   }],
 
   routes(r, ctx) {
@@ -78,8 +88,8 @@ export default defineServerModule({
       const now = new Date().toISOString();
       const id = newId();
       const b = req.body;
-      ctx.db.run(`INSERT INTO m_notes_notes (id, project_id, title, body, pinned, internal, created_by, created_by_name, created_at, updated_by_name, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.projectId, b.title || 'Ohne Titel', b.body, +b.pinned,
+      ctx.db.run(`INSERT INTO m_notes_notes (id, project_id, title, body, format, pinned, internal, created_by, created_by_name, created_at, updated_by_name, updated_at)
+        VALUES (?, ?, ?, ?, 'html', ?, ?, ?, ?, ?, ?, ?)`, id, req.projectId, b.title || 'Ohne Titel', cleanHtml(b.body), +b.pinned,
         isStaff(req.principal) ? +b.internal : 0, req.principal.id, who(req.principal), now, who(req.principal), now);
       ctx.audit.log(req, 'note.created', { id, title: b.title });
       const created = load(req.projectId, id, req.principal);
@@ -92,9 +102,10 @@ export default defineServerModule({
       if (!mayEdit(n, req.principal)) throw forbidden('Diese Notiz kann nur VOGELE ändern.');
       const b = req.body;
       assertFresh(b.baseUpdatedAt, { updatedAt: n.updated_at, updatedByName: n.updated_by_name });
-      ctx.db.run(`UPDATE m_notes_notes SET title = COALESCE(?, title), body = COALESCE(?, body), pinned = COALESCE(?, pinned),
-        internal = COALESCE(?, internal), updated_by_name = ?, updated_at = ? WHERE id = ?`,
-        b.title ?? null, b.body ?? null, b.pinned === undefined ? null : +b.pinned,
+      // Ohne neuen Text bleibt das Format; mit neuem Text ist es ab jetzt immer HTML
+      ctx.db.run(`UPDATE m_notes_notes SET title = COALESCE(?, title), body = COALESCE(?, body), format = CASE WHEN ? IS NULL THEN format ELSE 'html' END,
+        pinned = COALESCE(?, pinned), internal = COALESCE(?, internal), updated_by_name = ?, updated_at = ? WHERE id = ?`,
+        b.title ?? null, b.body === undefined ? null : cleanHtml(b.body), b.body === undefined ? null : 1, b.pinned === undefined ? null : +b.pinned,
         b.internal === undefined || !isStaff(req.principal) ? null : +b.internal, who(req.principal), nextStamp(n.updated_at), n.id);
       ctx.audit.log(req, 'note.updated', { id: n.id });
       const updated = load(req.projectId, n.id, req.principal);
@@ -115,7 +126,7 @@ export default defineServerModule({
       if (!rev) throw notFound('Fassung nicht gefunden.');
       // Kunden sehen nie, dass eine Notiz früher intern war, und keine internen Fassungen
       if (!isStaff(req.principal) && rev.data.internal) throw notFound('Fassung nicht gefunden.');
-      return rev;
+      return { ...rev, data: { ...rev.data, body: asHtml(rev.data.body) } };
     });
 
     /** Ältere Fassung wiederherstellen: wird als neue Fassung gespeichert, nichts geht verloren */
@@ -126,8 +137,8 @@ export default defineServerModule({
       const rev = ctx.history.get<Snapshot>(req.projectId, 'note', n.id, req.params.rid);
       if (!rev || (!isStaff(req.principal) && rev.data.internal)) throw notFound('Fassung nicht gefunden.');
       const d = rev.data;
-      ctx.db.run(`UPDATE m_notes_notes SET title = ?, body = ?, pinned = ?, internal = ?, updated_by_name = ?, updated_at = ? WHERE id = ?`,
-        d.title, d.body, +d.pinned, isStaff(req.principal) ? +d.internal : n.internal, who(req.principal), nextStamp(n.updated_at), n.id);
+      ctx.db.run(`UPDATE m_notes_notes SET title = ?, body = ?, format = 'html', pinned = ?, internal = ?, updated_by_name = ?, updated_at = ? WHERE id = ?`,
+        d.title, asHtml(d.body), +d.pinned, isStaff(req.principal) ? +d.internal : n.internal, who(req.principal), nextStamp(n.updated_at), n.id);
       const restored = load(req.projectId, n.id, req.principal);
       ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: n.id, data: snapshot(restored), byName: who(req.principal), note: `Wiederhergestellt (Fassung vom ${new Date(rev.createdAt).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' })})` });
       ctx.audit.log(req, 'note.restored', { id: n.id, revision: rev.id });
@@ -147,13 +158,14 @@ export default defineServerModule({
     r.post('/draft', { level: 'manage', body: z.object({ instruction: z.string().trim().min(3).max(4000), current: z.string().max(50_000).default('') }) }, async (req) => {
       const text = await ctx.ai.text({
         projectId: req.projectId,
-        system: 'Du schreibst Texte für die Designagentur VOGELE und ihre Kunden. Antworte nur mit dem fertigen Text in Markdown, ohne Vorrede.',
+        system: 'Du schreibst Texte für die Designagentur VOGELE und ihre Kunden. Antworte nur mit dem fertigen Text in Markdown (Überschriften mit #, Listen mit -), ohne Vorrede.',
         prompt: req.body.current
-          ? `Bisheriger Text:\n\n${req.body.current}\n\nAufgabe: ${req.body.instruction}`
+          ? `Bisheriger Text:\n\n${textOf(req.body.current)}\n\nAufgabe: ${req.body.instruction}`
           : req.body.instruction
       });
       ctx.audit.log(req, 'note.draft');
-      return { text };
+      // Claude antwortet in Markdown, der Editor braucht HTML
+      return { text, html: mdToHtml(text) };
     });
   },
 
@@ -162,8 +174,8 @@ export default defineServerModule({
   },
 
   assistantContext(projectId, ctx) {
-    const rows = ctx.db.all<NoteRow>('SELECT title, body FROM m_notes_notes WHERE project_id = ? ORDER BY pinned DESC, updated_at DESC LIMIT 5', projectId);
+    const rows = ctx.db.all<NoteRow>('SELECT title, body, format FROM m_notes_notes WHERE project_id = ? ORDER BY pinned DESC, updated_at DESC LIMIT 5', projectId);
     if (!rows.length) return '';
-    return 'Notizen:\n' + rows.map((r) => `- ${r.title}: ${r.body.replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
+    return 'Notizen:\n' + rows.map((r) => `- ${r.title}: ${textOf(bodyOf(r)).replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
   }
 });

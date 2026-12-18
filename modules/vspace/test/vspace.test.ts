@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import vspace from '../src/server';
@@ -37,6 +38,18 @@ describe('Framework bleibt unverändert', () => {
     expect(fw.version).toBe('v02');
     expect(fw.files.has('audio/ambient3.mp3')).toBe(true);
     expect(fw.files.has('img/team/mh.jpg')).toBe(true);
+  });
+
+  it('Windows-Zeilenenden (CRLF nach git checkout) ändern die Prüfsumme nicht', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'vw-fw-'));
+    try {
+      cpSync(ASSETS, dir, { recursive: true });
+      writeFileSync(path.join(dir, 'framework', 'index.html'), FW_HTML.replace(/\n/g, '\r\n'));
+      expect(loadFramework(dir).version).toBe('v02');
+      // Eine echte Änderung fällt weiter auf
+      writeFileSync(path.join(dir, 'framework', 'index.html'), FW_HTML.replace('</body>', '<!-- x --></body>'));
+      expect(() => loadFramework(dir)).toThrow(/Prüfsumme/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it('liest das Team aus dem Framework', () => {

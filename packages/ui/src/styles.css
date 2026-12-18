@@ -107,3 +107,26 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .history-item { background: none; border: 0; border-bottom: 1px solid rgba(255,255,255,.08); color: inherit; text-align: left; cursor: pointer; width: 100%; font: inherit; }
 .grid-2 { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 16px; }
 @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+
+/* ---- WYSIWYG-Editor und Anzeige (RichText / RichView) ---- */
+.rt { line-height: 1.6; overflow-wrap: anywhere; }
+.rt h2 { font-size: 1.5em; font-weight: 800; margin: .3em 0 .4em; line-height: 1.25; }
+.rt h3 { font-size: 1.2em; font-weight: 700; margin: .8em 0 .3em; }
+.rt h6 { font-size: .75em; text-transform: uppercase; letter-spacing: .12em; color: var(--mut); margin: .8em 0 .2em; }
+.rt p { margin: 0 0 .7em; } .rt > :last-child { margin-bottom: 0; }
+.rt ul, .rt ol { margin: 0 0 .7em; padding-left: 1.4em; } .rt li { margin: .15em 0; }
+.rt ul.todo { list-style: none; padding-left: 0; }
+.rt ul.todo > li { position: relative; padding-left: 28px; }
+.rt ul.todo > li::before { content: ''; position: absolute; left: 0; top: .25em; width: 16px; height: 16px; border: 1.5px solid var(--mut); border-radius: 3px; cursor: pointer; }
+.rt ul.todo > li.done { color: var(--dim); text-decoration: line-through; }
+.rt ul.todo > li.done::before { background: var(--mut); border-color: var(--mut); }
+.rt ul.todo > li.done::after { content: ''; position: absolute; left: 5px; top: calc(.25em + 2px); width: 5px; height: 9px; border: solid var(--room); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.rt-check ul.todo > li::before { cursor: pointer; }
+.rt-box { display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--room2); }
+.rt-box:focus-within { border-color: var(--mut); }
+.rt-tools { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 1; }
+.rt-tools button { font: inherit; font-size: 13px; font-weight: 600; color: var(--on); background: none; border: 0; border-right: 1px solid var(--line); padding: 7px 11px; cursor: pointer; }
+.rt-tools button:hover { background: var(--surface2); }
+.rt-edit { padding: 12px 14px; outline: none; min-height: 120px; }
+.rt-inline .rt-edit { min-height: 0; padding: 9px 11px; }
+.rt-edit:empty::before { content: attr(data-placeholder); color: var(--dim); }
