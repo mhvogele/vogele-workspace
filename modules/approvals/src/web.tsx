@@ -1,15 +1,17 @@
 /** Freigaben – Oberfläche: Entwurf ansehen, im Bild markieren, freigeben oder Änderung wünschen */
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { defineWebModule, type ApiClient, type ModuleViewProps } from '@vw/sdk/web';
+import { defineWebModule, type ApiClient, type GuestTools, type ModuleViewProps } from '@vw/sdk/web';
+import type { PublicGuest } from '@vw/sdk/shared';
 import { allows } from '@vw/sdk/shared';
-import { useDialog, Badge, Button, Card, Check, Empty, ErrorNote, Field, FileButton, Input, Modal, Spinner, TextArea, fmtDate, fmtSize, useAction, useLoad } from '@vw/ui';
+import { RichText, RichView, useDialog, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, FileButton, Input, Modal, Select, Spinner, TextArea, fmtDate, fmtSize, useAction, useLoad } from '@vw/ui';
 import { renderPdf } from './pdf';
 
 interface Version { id: string; number: number; fileName: string; mime: string; size: number; sha256: string; note: string; createdByName: string; createdAt: string; url: string }
 interface Mark { id: string; versionId: string; page: number; x: number; y: number; w: number; h: number; text: string; authorName: string; authorKind: string; resolved: boolean; createdAt: string; mine: boolean }
 interface Decision { id: string; versionId: string; versionNumber: number; decision: 'approved' | 'changes'; comment: string; name: string; createdAt: string; sha256: string; ip?: string; userAgent?: string; principalKind?: string }
 interface Item { id: string; title: string; description: string; status: 'open' | 'approved' | 'changes'; archived: boolean; dueDate: string | null; updatedAt: string; currentVersion: Version | null; openMarks: number }
-interface ItemFull extends Item { versions: Version[]; marks: Mark[]; decisions: Decision[] }
+interface Send { toName: string; byName: string; versionNumber: number | null; createdAt: string }
+interface ItemFull extends Item { versions: Version[]; marks: Mark[]; decisions: Decision[]; sends: Send[] }
 
 const STATUS: Record<Item['status'], [string, 'neutral' | 'ok' | 'warn']> = { open: ['offen', 'neutral'], approved: ['freigegeben', 'ok'], changes: ['Änderung gewünscht', 'warn'] };
 const ACCEPT = 'application/pdf,image/png,image/jpeg,image/webp';
@@ -58,7 +60,7 @@ function CreateItem({ api, onClose, onDone }: { api: ApiClient; onClose: () => v
   return (
     <Modal title="Neue Freigabe" onClose={onClose}>
       <Field label="Titel"><Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="z. B. Logo – Variante A" /></Field>
-      <Field label="Beschreibung (optional)"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Field label="Beschreibung (optional)"><RichText tools={['B', 'I', '• Liste', '1. Liste']} value={description} onChange={setDescription} label="Beschreibung" minHeight={80} placeholder="Worauf soll der Kunde achten?" /></Field>
       <Field label="Freigabe erbeten bis (optional)"><Input type="date" value={dueDate} onChange={(e) => setDue(e.target.value)} /></Field>
       <div className="row"><FileButton accept={ACCEPT} onFiles={(f) => setFile(f[0])}>Entwurf wählen (PDF, PNG, JPG)</FileButton><span className="small muted">{file?.name}</span></div>
       <ErrorNote error={save.error} />
@@ -67,11 +69,12 @@ function CreateItem({ api, onClose, onDone }: { api: ApiClient; onClose: () => v
   );
 }
 
-function ItemView({ id, api, level, principal, navigate, toast, onChange }: ModuleViewProps & { id: string; onChange: () => void }) {
+function ItemView({ id, api, level, principal, navigate, toast, onChange, guests, project }: ModuleViewProps & { id: string; onChange: () => void }) {
   const dialog = useDialog();
   const item = useLoad(() => api.get<ItemFull>(`/items/${id}`), [id]);
   const [versionId, setVersionId] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const manage = level === 'manage';
   const canComment = allows(level, 'comment');
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await item.reload(); onChange(); });
@@ -86,6 +89,7 @@ function ItemView({ id, api, level, principal, navigate, toast, onChange }: Modu
         <div className="row"><Button variant="ghost" onClick={() => navigate('')}>← Alle Freigaben</Button><h2 style={{ margin: 0 }}>{it.title}</h2><Badge tone={STATUS[it.status][1]}>{STATUS[it.status][0]}</Badge>{it.archived && <Badge tone="off">archiviert</Badge>}</div>
         {manage && (
           <div className="row">
+            {guests && it.versions.length > 0 && <Button variant="primary" onClick={() => setSending(true)}>An Kunden senden</Button>}
             <FileButton accept={ACCEPT} busy={act.busy} onFiles={(f) => act.run(async () => { const note = await dialog.prompt('Notiz zur neuen Version', { optional: true, label: 'Notiz (optional)', ok: 'Hochladen' }); if (note === null) return; await api.upload(`/items/${it.id}/versions`, f, { note }); setVersionId(null); toast('Neue Version hochgeladen'); })}>Neue Version</FileButton>
             <a className="btn btn-ghost" href={api.url(`/items/${it.id}/protocol.txt`)}>Protokoll</a>
             <Button variant="ghost" onClick={() => act.run(() => api.patch(`/items/${it.id}`, { archived: !it.archived }))}>{it.archived ? 'Wiederherstellen' : 'Archivieren'}</Button>
@@ -93,7 +97,12 @@ function ItemView({ id, api, level, principal, navigate, toast, onChange }: Modu
           </div>
         )}
       </div>
-      {it.description && <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>{it.description}</p>}
+      {it.description && <RichView className="muted" html={it.description} />}
+      {manage && it.sends.length > 0 && (
+        <p className="small muted">Gesendet: {it.sends.slice(0, 3).map((s) => `${s.toName} (${fmtDate(s.createdAt)}${s.versionNumber ? `, V${s.versionNumber}` : ''})`).join(' · ')}{it.sends.length > 3 ? ` · und ${it.sends.length - 3} weitere` : ''}</p>
+      )}
+      {sending && guests && <SendDialog item={it} api={api} guests={guests} projectName={project.name} senderName={principal.name} toast={toast}
+        onClose={() => setSending(false)} onSent={() => { void item.reload(); }} />}
       <ErrorNote error={act.error} />
       {!version ? <Empty title="Noch kein Entwurf hochgeladen" /> : (
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 340px', gap: 24, alignItems: 'start' }}>
@@ -208,6 +217,91 @@ function Viewer({ version, marks, active, setActive, canMark, onMark }: {
         </Modal>
       )}
     </div>
+  );
+}
+
+/**
+ * Freigabe an einen Kunden schicken: Kundenzugang wählen oder anlegen, Link erzeugen, der direkt
+ * auf diese Freigabe führt, und einen fertigen E-Mail-Text kopieren oder im Mailprogramm öffnen.
+ * Es wird nichts automatisch verschickt (kein Mailserver nötig).
+ */
+function SendDialog({ item, api, guests, projectName, senderName, toast, onClose, onSent }: {
+  item: ItemFull; api: ApiClient; guests: GuestTools; projectName: string; senderName: string; toast: (m: string) => void; onClose: () => void; onSent: () => void;
+}) {
+  const list = useLoad(() => guests.list());
+  const usable = (list.data ?? []).filter((g) => !g.revokedAt && !(g.expiresAt && new Date(g.expiresAt) < new Date()));
+  const [pick, setPick] = useState<string>('');
+  const [fresh, setFresh] = useState({ name: '', email: '' });
+  const [link, setLink] = useState('');
+  const [to, setTo] = useState<{ name: string; email: string } | null>(null);
+  const [text, setText] = useState('');
+  const chosen = usable.find((g) => g.id === pick) ?? null;
+  const isNew = pick === 'neu' || (list.data && usable.length === 0);
+  const canDecide = (g: PublicGuest) => g.permissions.approvals === 'comment';
+
+  const make = useAction(async () => {
+    let raw: string, name: string, email: string;
+    if (isNew) {
+      if (!fresh.name.trim()) throw new Error('Bitte den Namen des Kunden angeben.');
+      const r = await guests.create({ label: fresh.name.trim(), name: fresh.name.trim(), email: fresh.email.trim(), permissions: { approvals: 'comment' } });
+      raw = r.link; name = fresh.name.trim(); email = fresh.email.trim();
+    } else {
+      if (!chosen) throw new Error('Bitte einen Kundenzugang wählen.');
+      if (!canDecide(chosen)) await guests.setPermissions(chosen.id, { approvals: 'comment' });
+      raw = await guests.renewLink(chosen.id);
+      name = chosen.name || chosen.label; email = chosen.email;
+    }
+    const url = guests.deepLink(raw, `approvals/${item.id}`);
+    const v = item.versions[0];
+    setLink(url); setTo({ name, email });
+    setText(`Guten Tag ${name},\n\nfür „${projectName}“ liegt ein neuer Entwurf zur Freigabe bereit: ${item.title}${v ? ` (Version ${v.number})` : ''}.\n\nÜber diesen Link können Sie ihn ansehen, direkt im Entwurf Anmerkungen setzen und ihn freigeben oder Änderungen wünschen:\n${url}\n\n${item.dueDate ? `Wir freuen uns über eine Rückmeldung bis ${fmtDate(item.dueDate, false)}.\n\n` : ''}Viele Grüße\n${senderName}\nVOGELE`);
+    await api.post(`/items/${item.id}/sent`, { toName: name });
+    onSent();
+  });
+  const subject = `Freigabe: ${item.title}`;
+  const copy = async () => { try { await navigator.clipboard.writeText(text); toast('E-Mail-Text kopiert'); } catch { toast('Kopieren nicht möglich, bitte markieren und kopieren'); } };
+
+  return (
+    <Modal title="Freigabe an Kunden senden" onClose={onClose} wide>
+      {!link ? (
+        <div className="stack">
+          {list.loading ? <Spinner /> : (
+            <>
+              {usable.length > 0 && (
+                <Field label="Kundenzugang">
+                  <Select value={pick} onChange={(e) => setPick(e.target.value)}>
+                    <option value="">Bitte wählen …</option>
+                    {usable.map((g) => <option key={g.id} value={g.id}>{g.name || g.label}{g.email ? ` · ${g.email}` : ''}{canDecide(g) ? '' : ' (darf noch nicht freigeben)'}</option>)}
+                    <option value="neu">+ Neuer Kundenzugang …</option>
+                  </Select>
+                </Field>
+              )}
+              {isNew && (
+                <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                  <Field label="Name des Kunden"><Input autoFocus value={fresh.name} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} placeholder="z. B. Erika Muster" /></Field>
+                  <Field label="E-Mail (optional)"><Input type="email" value={fresh.email} onChange={(e) => setFresh({ ...fresh, email: e.target.value })} /></Field>
+                </div>
+              )}
+              {chosen && <p className="small muted">Für {chosen.name || chosen.label} entsteht ein neuer Link. Der bisherige Link dieser Person funktioniert danach nicht mehr.{canDecide(chosen) ? '' : ' Der Zugang darf danach auch Freigaben erteilen.'}</p>}
+              {isNew && <p className="small muted">Der neue Zugang sieht in diesem Projekt nur die Freigaben und darf markieren und entscheiden. Weitere Rechte unter Einstellungen → Kundenzugänge.</p>}
+            </>
+          )}
+          <ErrorNote error={list.error || make.error} />
+          <div className="row"><Button variant="primary" busy={make.busy} disabled={!isNew && !chosen} onClick={() => make.run()}>Link und E-Mail-Text erzeugen</Button><Button variant="ghost" onClick={onClose}>Abbrechen</Button></div>
+        </div>
+      ) : (
+        <div className="stack">
+          <CopyField value={link} label="Link direkt zur Freigabe" />
+          <Field label={`E-Mail an ${to?.name ?? ''}`}><TextArea style={{ minHeight: 230 }} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+          <div className="row">
+            <Button variant="primary" onClick={copy}>Text kopieren</Button>
+            <a className="btn" href={`mailto:${encodeURIComponent(to?.email ?? '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`}>Im E-Mail-Programm öffnen</a>
+            <Button variant="ghost" onClick={onClose}>Fertig</Button>
+          </div>
+          <p className="small muted">Der Versand ist vermerkt. Sobald der Kunde entscheidet, steht es hier im Protokoll.</p>
+        </div>
+      )}
+    </Modal>
   );
 }
 

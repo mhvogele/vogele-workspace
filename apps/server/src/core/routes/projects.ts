@@ -1,6 +1,7 @@
 /**
  * Projekte, Mitglieder, eingeschaltete Module, Kundenzugänge, Protokoll, Dateien, Assistent.
  */
+import { cleanHtml, textOf } from '@vw/sdk/html';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HttpError } from '@vw/sdk/server';
@@ -91,7 +92,7 @@ export function projectRoutes(app: FastifyInstance, core: Core) {
     const id = newId();
     tx(core.db, () => {
       run(core.db, `INSERT INTO projects (id, slug, name, client, color, description, created_at, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, slug, body.name, body.client, body.color, body.description, new Date().toISOString(), me.id);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, slug, body.name, body.client, body.color, cleanHtml(body.description), new Date().toISOString(), me.id);
       run(core.db, 'INSERT INTO project_members (project_id, user_id) VALUES (?, ?)', id, me.id);
       for (const m of body.modules) if (core.modules.has(m)) run(core.db, 'INSERT OR IGNORE INTO project_modules VALUES (?, ?)', id, m);
     });
@@ -113,7 +114,7 @@ export function projectRoutes(app: FastifyInstance, core: Core) {
     tx(core.db, () => {
       run(core.db, `UPDATE projects SET name = COALESCE(?, name), client = COALESCE(?, client), color = COALESCE(?, color),
         description = COALESCE(?, description), archived = COALESCE(?, archived), ai_enabled = COALESCE(?, ai_enabled) WHERE id = ?`,
-        body.name ?? null, body.client ?? null, body.color ?? null, body.description ?? null,
+        body.name ?? null, body.client ?? null, body.color ?? null, body.description === undefined ? null : cleanHtml(body.description),
         body.archived === undefined ? null : +body.archived, body.aiEnabled === undefined ? null : +body.aiEnabled, p.id);
       if (body.modules) {
         run(core.db, 'DELETE FROM project_modules WHERE project_id = ?', p.id);
@@ -314,7 +315,7 @@ export function projectRoutes(app: FastifyInstance, core: Core) {
       'Antworte auf Deutsch, knapp und konkret. Schreibe Texte so, dass man sie direkt übernehmen kann.',
       'Du kannst nichts selbst im Workspace ändern; der Nutzer übernimmt deine Vorschläge.',
       `Projekt: ${p.name}${p.client ? ` für ${p.client}` : ''}.`,
-      p.description ? `Projektbeschreibung: ${p.description}` : '',
+      p.description ? `Projektbeschreibung: ${textOf(p.description)}` : '',
       context ? `Inhalte im Projekt (Auszug):\n${context}` : ''
     ].filter(Boolean).join('\n');
     const answer = await core.ai.chat(p.id, system, body.messages);

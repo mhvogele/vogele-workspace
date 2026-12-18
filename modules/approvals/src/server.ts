@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import { badRequest, conflict, defineServerModule, forbidden, notFound, raw, sendFile, sha256Hex } from '@vw/sdk/server';
 import { newId, type Principal } from '@vw/sdk/shared';
+import { cleanHtml } from '@vw/sdk/html';
 
 export const ACCEPT = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
 
@@ -69,6 +70,12 @@ export default defineServerModule({
     CREATE INDEX m_approvals_decisions_item ON m_approvals_decisions(item_id, created_at);
     CREATE TRIGGER m_approvals_decisions_no_update BEFORE UPDATE ON m_approvals_decisions
       BEGIN SELECT RAISE(ABORT, 'Freigabeprotokoll ist unveränderlich'); END`
+  }, {
+    id: '002-sends',
+    sql: `CREATE TABLE m_approvals_sends (
+      id TEXT PRIMARY KEY, item_id TEXT NOT NULL, project_id TEXT NOT NULL, version_number INTEGER,
+      to_name TEXT NOT NULL, by_name TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE INDEX m_approvals_sends_item ON m_approvals_sends(item_id, created_at)`
   }],
 
   routes(r, ctx) {
@@ -121,7 +128,7 @@ export default defineServerModule({
     }, (req) => {
       const id = newId(); const now = new Date().toISOString();
       ctx.db.run(`INSERT INTO m_approvals_items (id, project_id, title, description, status, due_date, created_by_name, created_at, updated_at) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
-        id, req.projectId, req.body.title, req.body.description, req.body.dueDate, who(req.principal), now, now);
+        id, req.projectId, req.body.title, cleanHtml(req.body.description), req.body.dueDate, who(req.principal), now, now);
       ctx.audit.log(req, 'approval.created', { id, title: req.body.title });
       return summary(loadItem(req.projectId, id));
     });
@@ -131,7 +138,22 @@ export default defineServerModule({
       const versions = ctx.db.all<VersionRow>('SELECT * FROM m_approvals_versions WHERE item_id = ? ORDER BY number DESC', it.id).map(toVersion);
       const marks = ctx.db.all<MarkRow>('SELECT * FROM m_approvals_marks WHERE item_id = ? ORDER BY created_at', it.id).map((m) => toMark(m, req.principal));
       const decisions = ctx.db.all<DecisionRow>('SELECT * FROM m_approvals_decisions WHERE item_id = ? ORDER BY created_at DESC', it.id).map((d) => toDecision(d, req.principal));
-      return { ...summary(it), versions, marks, decisions };
+      // Wann an wen geschickt wurde, sieht nur VOGELE
+      const sends = isStaff(req.principal)
+        ? ctx.db.all<{ to_name: string; by_name: string; version_number: number | null; created_at: string }>('SELECT * FROM m_approvals_sends WHERE item_id = ? ORDER BY created_at DESC', it.id)
+          .map((s) => ({ toName: s.to_name, byName: s.by_name, versionNumber: s.version_number, createdAt: s.created_at }))
+        : [];
+      return { ...summary(it), versions, marks, decisions, sends };
+    });
+
+    /** VOGELE hat die Freigabe an einen Kunden geschickt (Link per E-Mail): vermerken */
+    r.post('/items/:id/sent', { level: 'manage', body: z.object({ toName: z.string().trim().min(1).max(200) }) }, (req) => {
+      const it = loadItem(req.projectId, req.params.id);
+      const v = latest(it.id);
+      ctx.db.run('INSERT INTO m_approvals_sends (id, item_id, project_id, version_number, to_name, by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        newId(), it.id, req.projectId, v?.number ?? null, req.body.toName, who(req.principal), new Date().toISOString());
+      ctx.audit.log(req, 'approval.sent', { id: it.id, to: req.body.toName });
+      return { ok: true };
     });
 
     r.patch('/items/:id', {
@@ -141,7 +163,7 @@ export default defineServerModule({
       const it = loadItem(req.projectId, req.params.id);
       const b = req.body;
       ctx.db.run('UPDATE m_approvals_items SET title = ?, description = ?, archived = ?, due_date = ?, updated_at = ? WHERE id = ?',
-        b.title ?? it.title, b.description ?? it.description, b.archived === undefined ? it.archived : +b.archived,
+        b.title ?? it.title, b.description === undefined ? it.description : cleanHtml(b.description), b.archived === undefined ? it.archived : +b.archived,
         b.dueDate === undefined ? it.due_date : b.dueDate, new Date().toISOString(), it.id);
       ctx.audit.log(req, 'approval.updated', { id: it.id, ...b });
       return summary(loadItem(req.projectId, it.id));
@@ -280,7 +302,7 @@ export default defineServerModule({
 
   onProjectDelete(projectId, ctx) {
     ctx.db.tx(() => {
-      for (const t of ['marks', 'decisions', 'versions', 'items']) ctx.db.run(`DELETE FROM m_approvals_${t} WHERE project_id = ?`, projectId);
+      for (const t of ['sends', 'marks', 'decisions', 'versions', 'items']) ctx.db.run(`DELETE FROM m_approvals_${t} WHERE project_id = ?`, projectId);
     });
   },
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { ModuleInfo, Project } from '@vw/sdk/shared';
-import { Badge, Button, Check, Empty, ErrorNote, Field, Input, Modal, PALETTE, Spinner, TextArea, cx, useAction, useLoad } from '@vw/ui';
+import { RichText, Badge, Button, Check, Empty, ErrorNote, Field, Input, Modal, PALETTE, Spinner, TextArea, cx, useAction, useLoad } from '@vw/ui';
 import { api } from '../api';
 
 export function Dashboard() {
@@ -53,7 +53,7 @@ function CreateProject({ onClose }: { onClose: () => void }) {
     <Modal title="Neues Projekt" onClose={onClose}>
       <Field label="Projektname"><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Website-Relaunch" /></Field>
       <Field label="Kunde"><Input value={client} onChange={(e) => setClient(e.target.value)} placeholder="z. B. GTG" /></Field>
-      <Field label="Beschreibung" hint="Hilft auch Claude, den Zusammenhang zu verstehen."><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Field label="Beschreibung" hint="Hilft auch Claude, den Zusammenhang zu verstehen."><RichText tools={['B', 'I', '• Liste']} value={description} onChange={setDescription} label="Beschreibung" minHeight={70} /></Field>
       <Field label="Farbe">
         <div className="swatches">{PALETTE.map((c) => <button key={c} type="button" aria-label={c} className={cx('swatch', c === color && 'is-active')} style={{ background: c }} onClick={() => setColor(c)} />)}</div>
       </Field>

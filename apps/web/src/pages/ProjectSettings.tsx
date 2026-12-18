@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Level, ModuleInfo, PublicGuest } from '@vw/sdk/shared';
-import { Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, Input, Modal, PALETTE, Select, Spinner, TextArea, cx, fmtDate, fmtSize, useAction, useLoad } from '@vw/ui';
+import { RichText, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, Input, Modal, PALETTE, Select, Spinner, TextArea, cx, fmtDate, fmtSize, useAction, useLoad } from '@vw/ui';
 import { api } from '../api';
 import { useSession } from '../session';
 import type { ProjectData } from './ProjectPage';
@@ -39,7 +39,7 @@ function General({ data, onChange }: { data: ProjectData; onChange: () => void }
           <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Kunde"><Input value={f.client} onChange={(e) => setF({ ...f, client: e.target.value })} /></Field>
         </div>
-        <Field label="Beschreibung"><TextArea value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+        <Field label="Beschreibung"><RichText tools={['B', 'I', '• Liste']} value={f.description} onChange={(description) => setF((x) => ({ ...x, description }))} label="Beschreibung" minHeight={70} /></Field>
         <Field label="Farbe"><div className="swatches">{PALETTE.map((c) => <button key={c} type="button" aria-label={c} className={cx('swatch', c === f.color && 'is-active')} style={{ background: c }} onClick={() => setF({ ...f, color: c })} />)}</div></Field>
         <div className="field"><span className="field-label">Module</span>
           {(modules.data ?? []).map((m) => (

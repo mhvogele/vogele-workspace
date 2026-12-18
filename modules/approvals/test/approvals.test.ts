@@ -101,6 +101,18 @@ describe('Freigaben', () => {
     expect((await a.get(`${base(p.id)}/items?archived=1`)).json).toHaveLength(1);
   });
 
+  it('Versand an den Kunden wird vermerkt, nur VOGELE sieht ihn; Beschreibung wird bereinigt', async () => {
+    const { a, p, item, kunde } = await setup();
+    const r = await a.post(`${base(p.id)}/items/${item.id}/sent`, { toName: 'Erika Muster' });
+    expect(r.status).toBe(200);
+    const full = (await a.get(`${base(p.id)}/items/${item.id}`)).json;
+    expect(full.sends).toEqual([expect.objectContaining({ toName: 'Erika Muster', byName: 'a', versionNumber: 1 })]);
+    expect((await kunde.get(`${base(p.id)}/items/${item.id}`)).json.sends).toEqual([]);
+    expect((await kunde.post(`${base(p.id)}/items/${item.id}/sent`, { toName: 'x' })).status).toBe(403);
+    const u = await a.patch(`${base(p.id)}/items/${item.id}`, { description: '<p>Bitte <b>Farbe</b> prüfen</p><script>x</script>' });
+    expect(u.json.description).toBe('<p>Bitte <b>Farbe</b> prüfen</p>');
+  });
+
   it('Rechte: nur ansehen heißt nicht markieren oder entscheiden', async () => {
     const { a, p, item, v1 } = await setup();
     const viewer = (await t.guest(a, p.id, { approvals: 'view' })).c;

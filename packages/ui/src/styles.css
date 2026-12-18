@@ -124,7 +124,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .rt-check ul.todo > li::before { cursor: pointer; }
 .rt-box { display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--room2); }
 .rt-box:focus-within { border-color: var(--mut); }
-.rt-tools { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 1; }
+.rt-tools { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--line); background: var(--surface); }
 .rt-tools button { font: inherit; font-size: 13px; font-weight: 600; color: var(--on); background: none; border: 0; border-right: 1px solid var(--line); padding: 7px 11px; cursor: pointer; }
 .rt-tools button:hover { background: var(--surface2); }
 .rt-edit { padding: 12px 14px; outline: none; min-height: 120px; }

@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { Level, Project } from '@vw/sdk/shared';
-import type { PresenceViewer } from '@vw/sdk/web';
+import type { GuestTools, PresenceViewer } from '@vw/sdk/web';
+import type { PublicGuest } from '@vw/sdk/shared';
 import { ErrorNote, Spinner, Tabs, useLoad } from '@vw/ui';
 import { api, client } from '../api';
 import { webModule, webModules } from '../modules';
@@ -37,6 +38,16 @@ export function ProjectPage() {
 
   const go = (id: string) => nav(`/p/${p.slug}/${id}`);
   const mod = webModule(section);
+  const guests: GuestTools | undefined = d.canManage ? {
+    list: () => api.get<PublicGuest[]>(`/api/projects/${p.id}/guests`),
+    create: (input) => api.post(`/api/projects/${p.id}/guests`, input),
+    setPermissions: async (id, perms) => {
+      const g = (await api.get<PublicGuest[]>(`/api/projects/${p.id}/guests`)).find((x) => x.id === id);
+      return api.patch<PublicGuest>(`/api/projects/${p.id}/guests/${id}`, { permissions: { ...(g?.permissions ?? {}), ...perms } });
+    },
+    renewLink: async (id) => (await api.post<{ link: string }>(`/api/projects/${p.id}/guests/${id}/link`)).link,
+    deepLink: (link, target) => `${link}?ziel=${encodeURIComponent(target)}`
+  } : undefined;
   return (
     <div className="stack project-page">
       <div className="project-head">
@@ -59,6 +70,7 @@ export function ProjectPage() {
           navigate={(s) => nav(`/p/${p.slug}/${mod.id}${s ? `/${s}` : ''}`)}
           aiEnabled={d.aiEnabled}
           toast={toast}
+          guests={guests}
           presence={(resource, o = {}) => api.post<{ viewers: PresenceViewer[] }>(`/api/projects/${p.id}/presence`, { resource: `${mod.id}:${resource}`, editing: !!o.editing, leave: !!o.leave }).then((r) => r.viewers)}
         />
       ) : tabs.length === 0 ? (

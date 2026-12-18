@@ -6,7 +6,7 @@
  * an eigene Adressen. Module sprechen nur über `api` mit ihrem Server-Teil.
  */
 import type { ComponentType } from 'react';
-import type { Level, Principal, Project } from './shared';
+import type { Level, Principal, Project, PublicGuest } from './shared';
 
 export type { Level, Principal, Project } from './shared';
 
@@ -39,6 +39,26 @@ export interface ModuleViewProps {
    * Gibt zurück, wer sonst gerade da ist. Mit `leave` abmelden.
    */
   presence(resource: string, opts?: { editing?: boolean; leave?: boolean }): Promise<PresenceViewer[]>;
+  /**
+   * Kundenzugänge des Projekts (nur für VOGELE mit Verwaltungsrecht, sonst undefined).
+   * Damit kann ein Modul z. B. eine Freigabe direkt an einen Kunden schicken.
+   */
+  guests?: GuestTools;
+}
+
+/** Kundenzugänge aus Sicht eines Moduls */
+export interface GuestTools {
+  list(): Promise<PublicGuest[]>;
+  create(input: { label: string; name?: string; email?: string; permissions: Record<string, Level> }): Promise<{ guest: PublicGuest; link: string }>;
+  /** Rechte ändern (nur die genannten Module, die übrigen bleiben) */
+  setPermissions(id: string, permissions: Record<string, Level>): Promise<PublicGuest>;
+  /** Neuer Link; der alte Link dieses Zugangs wird ungültig */
+  renewLink(id: string): Promise<string>;
+  /**
+   * Link, der nach dem Öffnen direkt an eine Stelle im Projekt führt,
+   * z. B. deepLink(link, 'approvals/abc123')
+   */
+  deepLink(link: string, target: string): string;
 }
 
 /** Eine andere Person, die gerade denselben Datensatz offen hat. */

@@ -4,8 +4,25 @@
  */
 import { useRef, useState } from 'react';
 import { defineWebModule, type ApiClient, type ModuleViewProps } from '@vw/sdk/web';
-import { useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, FileButton, Input, Modal, Select, Spinner, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
+import { RichText, useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, FileButton, Input, Modal, Select, Spinner, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
 import type { DeckInput, Station } from './config';
+
+/** Editor-HTML in die Auszeichnungen, die das Framework kennt: <b>, <em>, <br> */
+const toFw = (html: string) => html
+  .replace(/<strong>/g, '<b>').replace(/<\/strong>/g, '</b>')
+  .replace(/<i>/g, '<em>').replace(/<\/i>/g, '</em>')
+  .replace(/<\/?u>/g, '');
+/** Absätze (Liste von Zeilen mit Auszeichnung) als Editor-HTML und zurück */
+const parasToHtml = (v: string[] | undefined) => (v ?? []).map((x) => `<p>${x}</p>`).join('');
+const htmlToParas = (html: string) => {
+  const out: string[] = [];
+  const re = /<(p|h2|h3|h6|li)(?: [^>]*)?>([\s\S]*?)<\/\1>/g;
+  for (let m = re.exec(html); m; m = re.exec(html)) { const t = toFw(m[2]).trim(); if (t) out.push(t); }
+  // Text ohne Absatz (direkt getippt)
+  if (!out.length && html.trim()) out.push(toFw(html.replace(/<\/?(ul|ol)[^>]*>/g, '')).trim());
+  return out;
+};
+const FW_TOOLS = ['B', 'I'];
 
 interface Deck extends DeckInput {
   id: string; visible: boolean; updatedAt: string; updatedByName: string; viewUrl: string;
@@ -192,8 +209,6 @@ function DeckEditor({ deck, info, api, navigate, aiEnabled, toast, onChange, onR
 
 function StationForm({ station: s, onChange, images, api, deckId, onUploaded }: { station: Station; onChange: (s: Partial<Station>) => void; images: Deck['images']; api: ApiClient; deckId: string; onUploaded: () => void }) {
   const up = useAction(async (files: File[]) => { const r = await api.upload<{ path: string }[]>(`/decks/${deckId}/images`, files); onChange({ image: r[0].path } as Partial<Station>); onUploaded(); });
-  const lines = (v: string[] | undefined) => (v ?? []).join('\n\n');
-  const split = (t: string) => t.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
   return (
     <div className="stack" style={{ marginTop: 12 }}>
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
@@ -203,15 +218,15 @@ function StationForm({ station: s, onChange, images, api, deckId, onUploaded }: 
       {s.type !== 'cx' ? (
         <>
           <Field label="Headline"><Input value={s.headline} onChange={(e) => onChange({ headline: e.target.value })} /></Field>
-          <Field label="Text"><TextArea value={s.text} onChange={(e) => onChange({ text: e.target.value })} /></Field>
+          <Field label="Text"><RichText mode="inline" tools={FW_TOOLS} value={s.text} onChange={(h) => onChange({ text: toFw(h) })} label="Text" /></Field>
         </>
       ) : (
         <>
           {!s.bare && <Field label="Headline"><Input value={s.headline ?? ''} onChange={(e) => onChange({ headline: e.target.value })} /></Field>}
           {!s.bare && <Field label="Lead"><Input value={s.lead ?? ''} onChange={(e) => onChange({ lead: e.target.value })} /></Field>}
           {(s.formula !== undefined || s.claim) && <Field label={s.claim ? 'Claim' : 'Kernaussage'}><Input value={s.formula ?? ''} onChange={(e) => onChange({ formula: e.target.value })} /></Field>}
-          {s.body !== undefined && <Field label="Absätze" hint="Leerzeile trennt Absätze."><TextArea value={lines(s.body)} onChange={(e) => onChange({ body: split(e.target.value) })} /></Field>}
-          {s.quote !== undefined && <Field label="Text (rechte Spalte)" hint="Leerzeile trennt Absätze."><TextArea value={lines(s.quote)} onChange={(e) => onChange({ quote: split(e.target.value) })} /></Field>}
+          {s.body !== undefined && <Field label="Absätze" hint="Enter beginnt einen neuen Absatz."><RichText tools={FW_TOOLS} value={parasToHtml(s.body)} onChange={(h) => onChange({ body: htmlToParas(h) })} label="Absätze" minHeight={90} /></Field>}
+          {s.quote !== undefined && <Field label="Text (rechte Spalte)" hint="Enter beginnt einen neuen Absatz."><RichText tools={FW_TOOLS} value={parasToHtml(s.quote)} onChange={(h) => onChange({ quote: htmlToParas(h) })} label="Text rechte Spalte" minHeight={90} /></Field>}
           {s.layout === 'split' && (
             <Field label="Bild" hint="JPG, max. 1600 px breit.">
               <div className="row">

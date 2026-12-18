@@ -7,7 +7,7 @@
  * Eingefügter Text kommt immer als reiner Text an, damit keine Formate aus Word hereinrutschen.
  */
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import { cleanHtml, toHtml } from '@vw/sdk/html';
+import { cleanHtml, textOf, toHtml } from '@vw/sdk/html';
 
 type Mode = 'full' | 'inline';
 interface Tool { label: string; title: string; run: (el: HTMLElement) => void; inline?: boolean }
@@ -58,10 +58,12 @@ function toggleDone(e: { target: EventTarget; clientX: number }): boolean {
   return true;
 }
 
-export function RichText({ value, onChange, mode = 'full', placeholder, label, minHeight, autoFocus, onKeyDown, className }: {
+export function RichText({ value, onChange, mode = 'full', tools: only, placeholder, label, minHeight, autoFocus, onKeyDown, className }: {
   value: string;
   onChange: (html: string) => void;
   mode?: Mode;
+  /** Nur diese Knöpfe zeigen (Beschriftungen, z. B. ['B', 'I', '• Liste']) */
+  tools?: string[];
   placeholder?: string;
   /** Für Screenreader (aria-label) */
   label?: string;
@@ -77,6 +79,9 @@ export function RichText({ value, onChange, mode = 'full', placeholder, label, m
   // Wert von außen (Laden, Claude-Entwurf, Verwerfen) übernehmen, eigene Eingaben nicht zurückschreiben
   useEffect(() => {
     if (!ref.current || value === last.current) return;
+    // Gleicher Text, nur anders geschrieben (z. B. vom Aufrufer umgewandelt): nicht neu setzen,
+    // sonst springt der Cursor an den Anfang
+    if (last.current !== null && textOf(toHtml(value)) === textOf(toHtml(last.current))) { last.current = value; return; }
     const html = mode === 'inline' ? clean(value) : toHtml(value);
     ref.current.innerHTML = html;
     last.current = value;
@@ -88,9 +93,11 @@ export function RichText({ value, onChange, mode = 'full', placeholder, label, m
     last.current = html;
     onChange(html);
   };
-  const tools = mode === 'inline' ? TOOLS.filter((t) => t.inline) : TOOLS;
+  const tools = (mode === 'inline' ? TOOLS.filter((t) => t.inline) : TOOLS).filter((t) => !only || only.includes(t.label));
   return (
-    <div className={`rt-box${mode === 'inline' ? ' rt-inline' : ''}${className ? ' ' + className : ''}`}>
+    // Steht der Editor in einem <label> (Field), würde ein Klick sonst den ersten Knopf der Leiste
+    // fokussieren statt den Text. preventDefault auf click verhindert nur diese Weiterleitung.
+    <div className={`rt-box${mode === 'inline' ? ' rt-inline' : ''}${className ? ' ' + className : ''}`} onClick={(e) => e.preventDefault()}>
       <div className="rt-tools" role="toolbar" aria-label="Format">
         {tools.map((t) => (
           <button key={t.label} type="button" title={t.title}

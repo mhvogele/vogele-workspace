@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, ErrorNote, Field, Input, Spinner, useAction, useLoad } from '@vw/ui';
 import { api } from '../api';
 import { useSession } from '../session';
@@ -10,6 +10,10 @@ export function GuestEnter() {
   const { token = '' } = useParams();
   const { refresh } = useSession();
   const nav = useNavigate();
+  // Direkt an eine Stelle im Projekt, z. B. ?ziel=approvals/abc123 (nur einfache Pfade)
+  const [params] = useSearchParams();
+  const ziel = params.get('ziel') ?? '';
+  const target = /^[a-z][a-z0-9-]*(\/[A-Za-z0-9_-]+)*$/.test(ziel) ? `/${ziel}` : '';
   const info = useLoad(() => api.get<{ label: string; name: string; needsPassword: boolean; project: { name: string; client: string } }>(`/api/guest/${token}`), [token]);
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -17,7 +21,7 @@ export function GuestEnter() {
     e.preventDefault();
     const r = await api.post<{ slug: string }>(`/api/guest/${token}`, { ...(password ? { password } : {}), ...(name.trim() ? { name: name.trim() } : {}) });
     await refresh();
-    nav(`/p/${r.slug}`, { replace: true });
+    nav(`/p/${r.slug}${target}`, { replace: true });
   });
   return (
     <AuthFrame>
