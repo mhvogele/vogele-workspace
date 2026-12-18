@@ -2,7 +2,7 @@
 # Bauen:   docker build -t vogele-workspace .
 # Starten: siehe docker-compose.yml bzw. docs/BETRIEB-MITTWALD.md
 
-FROM node:22-alpine AS build
+FROM node:22.23-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY scripts ./scripts
@@ -13,7 +13,7 @@ RUN npm ci --no-audit --no-fund
 COPY tsconfig.base.json tsconfig.json vitest.config.ts ./
 RUN npm run build
 
-FROM node:22-alpine AS run
+FROM node:22.23-alpine AS run
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data NODE_NO_WARNINGS=1
 # Speichergrenze für Node: etwa drei Viertel des Container-Speichers (bei 1 GB: 768). Beim Start überschreibbar.
 ENV NODE_OPTIONS=--max-old-space-size=768

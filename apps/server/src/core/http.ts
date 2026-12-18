@@ -69,9 +69,12 @@ export function sendStoredFile(core: Core, reply: FastifyReply, fileId: string, 
   const row = core.files.row(fileId);
   if (!row) throw new HttpError(404, 'Datei nicht gefunden.');
   const disp = `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.name)}`;
-  // SVG und HTML nie inline ausliefern (könnten Skripte enthalten)
-  const risky = /svg|html|xml|javascript/i.test(row.mime);
-  reply.header('Content-Disposition', risky ? disp.replace('inline', 'attachment') : disp);
+  // Inline nur, was der Browser sicher anzeigt (Bilder, PDF, reiner Text); alles andere als Download.
+  const safeInline = /^(image\/(png|jpeg|webp|gif)|application\/pdf|text\/plain)$/i.test(row.mime);
+  reply.header('Content-Disposition', safeInline ? disp : disp.replace('inline', 'attachment'));
+  // Zusätzlich sandbox: selbst wenn ein Browser etwas doch ausführen wollte, ohne Skripte und ohne Zugriff auf die Anmeldung.
+  // PDF ausgenommen, weil der eingebaute PDF-Betrachter in einer Sandbox nicht startet.
+  if (!/^application\/pdf$/i.test(row.mime)) reply.header('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('Cache-Control', 'private, max-age=3600');
   reply.type(row.mime);

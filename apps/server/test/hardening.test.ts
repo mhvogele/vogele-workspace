@@ -205,12 +205,16 @@ describe('Dateien', () => {
     t.user('a@v.test');
     const a = await t.login('a@v.test');
     const p = await project(a, ['probe']);
-    for (const [name, mime] of [['x.svg', 'image/svg+xml'], ['x.html', 'text/html'], ['x.xml', 'application/xml']]) {
+    // Unbekannte Typen gelten als riskant: nur Bilder, PDF und reiner Text werden inline gezeigt.
+    for (const [name, mime] of [['x.svg', 'image/svg+xml'], ['x.html', 'text/html'], ['x.xml', 'application/xml'], ['x.xhtml', 'application/xhtml+xml'], ['x.bin', 'application/octet-stream']]) {
       const up = await a.upload(`/api/p/${p.id}/m/probe/file`, [{ name, mime, data: Buffer.from('<svg onload=alert(1)>') }]);
       const dl = await a.get(up.json.url);
       expect(String(dl.headers['content-disposition'])).toMatch(/^attachment/);
       expect(dl.headers['x-content-type-options']).toBe('nosniff');
+      expect(String(dl.headers['content-security-policy'])).toContain('sandbox');
     }
+    const png = await a.upload(`/api/p/${p.id}/m/probe/file`, [{ name: 'x.png', mime: 'image/png', data: Buffer.from('x') }]);
+    expect(String((await a.get(png.json.url)).headers['content-disposition'])).toMatch(/^inline/);
   });
 
   it('D-04: zu große Dateien werden abgelehnt, nichts bleibt liegen', async () => {

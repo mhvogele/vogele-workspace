@@ -18,7 +18,63 @@ const DROP_WITH_CONTENT = new Set(['script', 'style', 'iframe', 'object', 'embed
 const AS_PARAGRAPH = new Set(['div', 'h1', 'h4', 'h5', 'blockquote', 'section', 'article', 'header', 'footer']);
 const VOID = new Set(['br']);
 
-const TOKEN = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<![^>]*>?|<\?[^>]*>?|<\/?([a-zA-Z][a-zA-Z0-9-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+|</g;
+const TAG_START = /<\/?([a-zA-Z][a-zA-Z0-9-]{0,40})\b/y;
+
+/**
+ * Zerlegt HTML in Tokens: Text, Tags, Kommentare. Arbeitet in einem Durchgang über die Eingabe
+ * (linear). Ein Regex-Tokenizer würde bei jedem `<a ` ohne schließendes `>` bis zum Textende
+ * suchen und lange Eingaben quadratisch lange verarbeiten; das blockierte den Server.
+ * Ein `<` ohne passendes `>` wird als Text behandelt (und später maskiert).
+ */
+/**
+ * Ende eines Tags: das erste „>“ außerhalb von Anführungszeichen, gesucht nur in einem kurzen
+ * Fenster (damit jedes Tag höchstens konstant viel Arbeit kostet). Sonst gilt das nächste „>“.
+ */
+function quotedEnd(input: string, from: number, nextGt: number): number {
+  const stop = Math.min(input.length, from + QUOTE_WINDOW);
+  let quote = '';
+  for (let k = from; k < stop; k++) {
+    const c = input[k];
+    if (quote) { if (c === quote) quote = ''; }
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === '>') return k;
+  }
+  return nextGt;
+}
+const QUOTE_WINDOW = 160;
+
+function* tokenize(input: string): Generator<{ tok: string; name?: string }> {
+  const len = input.length;
+  let gt = -2; // nächstes „>“ ab der aktuellen Stelle; -1 = keins mehr
+  const nextGt = (from: number) => {
+    if (gt !== -1 && gt < from) gt = input.indexOf('>', from);
+    return gt;
+  };
+  let i = 0;
+  while (i < len) {
+    if (input[i] !== '<') {
+      const j = input.indexOf('<', i);
+      const end = j < 0 ? len : j;
+      yield { tok: input.slice(i, end) };
+      i = end;
+      continue;
+    }
+    const until = (marker: string, from: number) => { const k = input.indexOf(marker, from); return k < 0 ? len : k + marker.length; };
+    if (input.startsWith('<!--', i)) { const e = until('-->', i + 4); yield { tok: input.slice(i, e) }; i = e; continue; }
+    if (input.startsWith('<![CDATA[', i)) { const e = until(']]>', i + 9); yield { tok: input.slice(i, e) }; i = e; continue; }
+    if (input.startsWith('<!', i) || input.startsWith('<?', i)) { const g = nextGt(i); const e = g < 0 ? len : g + 1; yield { tok: input.slice(i, e) }; i = e; continue; }
+    TAG_START.lastIndex = i;
+    const m = TAG_START.exec(input);
+    const g = m ? nextGt(i) : -1;
+    if (m && g >= 0) {
+      const e = quotedEnd(input, TAG_START.lastIndex, g);
+      yield { tok: input.slice(i, e + 1), name: m[1] }; i = e + 1; continue;
+    }
+    yield { tok: '<' };
+    i++;
+  }
+}
+
 const ENTITY = /&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#[0-9]{1,7}|#x[0-9a-fA-F]{1,6});/y;
 
 /** Text sicher machen: < und > maskieren, & nur lassen, wenn es eine gültige Entität beginnt. */
@@ -48,10 +104,9 @@ export function cleanHtml(input: string, opts: { inline?: boolean } = {}): strin
   const out: string[] = [];
   const stack: string[] = [];
   let drop: string | null = null;
-  TOKEN.lastIndex = 0;
-  for (let m = TOKEN.exec(input); m; m = TOKEN.exec(input)) {
-    const tok = m[0];
-    const name = m[1]?.toLowerCase();
+  for (const t of tokenize(input)) {
+    const tok = t.tok;
+    const name = t.name?.toLowerCase();
     if (drop) {
       if (name === drop && tok.startsWith('</')) drop = null;
       continue;
@@ -68,7 +123,7 @@ export function cleanHtml(input: string, opts: { inline?: boolean } = {}): strin
       if (/^(p|h2|h3|h6)$/.test(tag)) closeBlocks(out, stack);
       stack.push(tag);
       const cls = KEEP_CLASS[tag];
-      out.push(cls && new RegExp(`\\bclass\\s*=\\s*["']?[^"'>]*\\b${cls}\\b`, 'i').test(tok) ? `<${tag} class="${cls}">` : `<${tag}>`);
+      out.push(cls && tok.length < 2000 && new RegExp(`\\bclass\\s*=\\s*["']?[^"'>]*\\b${cls}\\b`, 'i').test(tok) ? `<${tag} class="${cls}">` : `<${tag}>`);
     } else {
       const at = stack.lastIndexOf(tag);
       if (at < 0) continue;

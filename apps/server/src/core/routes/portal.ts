@@ -15,6 +15,8 @@ import { clientIp, parse, setSessionCookie, userAgent } from '../http';
 
 export function portalRoutes(app: FastifyInstance, core: Core) {
   const secure = core.config.secureCookies;
+  /** So lange gilt ein Link aus „Passwort vergessen“ */
+  const RESET_HOURS = 2;
   const forgotLimiter = new RateLimiter(5, 60 * 60_000);
   const pwLimiter = new RateLimiter(8, 15 * 60_000);
 
@@ -79,6 +81,8 @@ export function portalRoutes(app: FastifyInstance, core: Core) {
     const problem = passwordProblem(body.next);
     if (problem) throw new HttpError(400, problem);
     run(core.db, 'UPDATE clients SET password_hash = ? WHERE id = ?', hashPassword(body.next), c.id);
+    // Wer das Passwort ändert, weil jemand anderes es kennt, wirft damit alle anderen Sitzungen hinaus.
+    core.clients.destroyAllFor(c.id, req.cookies?.[CLIENT_COOKIE]);
     return { ok: true };
   });
 
@@ -115,9 +119,9 @@ export function portalRoutes(app: FastifyInstance, core: Core) {
     forgotLimiter.fail(ip);
     const c = core.clients.byEmail(body.email);
     if (c && c.active && core.mailer.isEnabled() && core.clients.guests(c.id).length) {
-      const link = core.clients.issueSetupLink(c.id);
+      const link = core.clients.issueSetupLink(c.id, { hours: RESET_HOURS });
       core.mailer.send({ to: c.email, subject: 'Neues Passwort für das VOGELE Kundenportal',
-        text: `Guten Tag${c.name ? ' ' + c.name : ''},\n\nüber diesen Link legen Sie ein neues Passwort fest (gültig bis ${new Date(link.expiresAt).toLocaleDateString('de-DE')}):\n\n${link.url}\n\nWenn Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren.\n\nViele Grüße\nVOGELE` })
+        text: `Guten Tag${c.name ? ' ' + c.name : ''},\n\nüber diesen Link legen Sie ein neues Passwort fest (gültig ${RESET_HOURS} Stunden):\n\n${link.url}\n\nWenn Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren.\n\nViele Grüße\nVOGELE` })
         .catch((e) => core.log('Portal: E-Mail „Passwort vergessen“ fehlgeschlagen', { error: String(e) }));
     }
     return { ok: true, mailEnabled: core.mailer.isEnabled() };

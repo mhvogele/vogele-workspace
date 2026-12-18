@@ -96,9 +96,13 @@ export class Notifier {
     const since = new Date(now.getTime() - GROUP_MS).toISOString();
     const actorId = input.actor?.kind === 'user' ? input.actor.id : null;
 
+    // Einstellungen aller Empfänger zu diesem Ereignis in einer Abfrage (statt einer je Person)
+    const typeInfo = this.types.get(key)!;
+    const stored = new Map(all<{ user_id: string; in_app: number; email: number }>(this.db,
+      'SELECT user_id, in_app, email FROM notification_prefs WHERE type = ?', key).map((r) => [r.user_id, { inApp: !!r.in_app, email: !!r.email }]));
     for (const u of this.recipients(input.projectId)) {
       if (u.id === actorId) continue;
-      const pref = this.prefs(u.id).get(key)!;
+      const pref = stored.get(u.id) ?? { inApp: true, email: !!typeInfo.email };
       if (!pref.inApp && !pref.email) continue;
       const group = input.groupKey ? `${key}:${input.groupKey}` : '';
       const prev = group ? get<{ id: string }>(this.db, `SELECT id FROM notifications WHERE user_id = ? AND group_key = ? AND created_at >= ?

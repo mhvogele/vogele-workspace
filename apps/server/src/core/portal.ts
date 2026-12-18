@@ -42,9 +42,13 @@ export class Clients {
     return this.byId(id)!;
   }
 
-  issueSetupLink(clientId: string): { url: string; expiresAt: string } {
+  /**
+   * Erzeugt einen Link zum Festlegen des Passworts. Einladungen gelten 14 Tage,
+   * „Passwort vergessen“ nur kurz (`hours`), weil der Link im Postfach so gut wie ein Passwort ist.
+   */
+  issueSetupLink(clientId: string, opts: { hours?: number } = {}): { url: string; expiresAt: string } {
     const token = newToken();
-    const expiresAt = new Date(Date.now() + SETUP_DAYS * 864e5).toISOString();
+    const expiresAt = new Date(Date.now() + (opts.hours ?? SETUP_DAYS * 24) * 36e5).toISOString();
     run(this.db, 'UPDATE clients SET setup_token_hash = ?, setup_expires_at = ? WHERE id = ?', hashToken(token), expiresAt, clientId);
     return { url: `${this.publicUrl}/kunde/einrichten/${token}`, expiresAt };
   }
@@ -65,8 +69,10 @@ export class Clients {
   destroySession(token: string) {
     run(this.db, 'DELETE FROM client_sessions WHERE id = ?', hashToken(token));
   }
-  destroyAllFor(clientId: string) {
-    run(this.db, 'DELETE FROM client_sessions WHERE client_id = ?', clientId);
+  /** Beendet alle Portal-Sitzungen einer Person, auf Wunsch außer der aktuellen. */
+  destroyAllFor(clientId: string, exceptToken?: string) {
+    if (exceptToken) run(this.db, 'DELETE FROM client_sessions WHERE client_id = ? AND id <> ?', clientId, hashToken(exceptToken));
+    else run(this.db, 'DELETE FROM client_sessions WHERE client_id = ?', clientId);
   }
   purgeExpired() {
     run(this.db, 'DELETE FROM client_sessions WHERE expires_at < ?', new Date().toISOString());

@@ -5,6 +5,7 @@ import notes from '../../../modules/notes/src/server';
 import { cookieOf, project, testApp } from './helpers';
 import { PNG } from './fixtures';
 import type { MailMessage } from '../src/core/mail';
+import { all } from '../src/db';
 
 let t: Awaited<ReturnType<typeof testApp>>;
 afterEach(async () => t?.cleanup());
@@ -138,10 +139,26 @@ describe('Kundenportal', () => {
     await t.core.notifier.flush();
     await new Promise((r) => setTimeout(r, 10));
     expect(sent.map((m) => m.to)).toEqual(['erika@kunde.test']);
+    // Reset-Link gilt nur kurz
+    expect(sent[0].text).toContain('gültig 2 Stunden');
+    const [exp] = all<{ setup_expires_at: string }>(t.core.db, 'SELECT setup_expires_at FROM clients WHERE email = ?', 'erika@kunde.test');
+    expect(new Date(exp.setup_expires_at).getTime() - Date.now()).toBeLessThan(2 * 36e5 + 60_000);
 
     const noMail = (await a.post(`/api/projects/${p1.id}/guests`, { label: 'Ohne', permissions: { approvals: 'view' } })).json.guest;
     expect((await a.post(`/api/projects/${p1.id}/guests/${noMail.id}/portal`, {})).status).toBe(400);
     expect((await a.post(`/api/projects/${p1.id}/guests/${noMail.id}/portal`, { email: 'a@vogele.io' })).status).toBe(409);
     expect((await t.client().get('/api/portal')).status).toBe(401);
+  });
+
+  it('Passwortwechsel beendet alle anderen Portal-Sitzungen, die eigene bleibt', async () => {
+    const { a, p1, g1 } = await setup();
+    const r = await a.post(`/api/projects/${p1.id}/guests/${g1.id}/portal`, {});
+    const own = await setupClient(r.json.setupLink.url);
+    const login = await t.app.inject({ method: 'POST', url: '/api/login', headers: { 'x-vw': '1' }, payload: { email: 'erika@kunde.test', password: KPW } });
+    const other = t.client(cookieOf(login));
+    expect((await other.get('/api/portal')).status).toBe(200);
+    expect((await own.post('/api/portal/password', { current: KPW, next: 'ganz-neues-passwort-456' })).status).toBe(200);
+    expect((await other.get('/api/portal')).status).toBe(401);
+    expect((await own.get('/api/portal')).status).toBe(200);
   });
 });

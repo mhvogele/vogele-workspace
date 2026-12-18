@@ -311,6 +311,17 @@ describe('Website: Sitemap', () => {
 });
 
 describe('Website: HTML-Helfer', () => {
+  it('cleanHtml bleibt bei bösartig langen Eingaben schnell (kein quadratischer Aufwand)', () => {
+    for (const evil of ['<a '.repeat(140_000), '<a '.repeat(140_000) + '>', '<p title="'.repeat(40_000) + '>', `<p ${'x'.repeat(400_000)}`, '<ul ' + 'class='.repeat(60_000) + '>']) {
+      const start = performance.now();
+      const out = cleanHtml(evil);
+      expect(performance.now() - start).toBeLessThan(500);
+      expect(out).not.toMatch(/<a\b/);
+    }
+    // normale Tags mit Attributen funktionieren weiter
+    expect(cleanHtml('<p class="x" data-y=\'1\'>Hallo</p>')).toBe('<p>Hallo</p>');
+  });
+
   it('cleanHtml lässt nur erlaubte Tags ohne Attribute durch', () => {
     expect(cleanHtml('<p>a &amp; b & c < d</p>')).toBe('<p>a &amp; b &amp; c &lt; d</p>');
     expect(cleanHtml('<div>x</div><h1>y</h1>')).toBe('<p>x</p><p>y</p>');

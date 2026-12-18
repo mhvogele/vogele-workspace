@@ -32,6 +32,8 @@ export type MailTransport = (cfg: SmtpConfig, msg: MailMessage) => Promise<void>
 export const smtpTransport: MailTransport = async (cfg, msg) => {
   const t = nodemailer.createTransport({
     host: cfg.host, port: cfg.port, secure: cfg.secure,
+    // Ohne direktes TLS (Port 587) STARTTLS erzwingen, sonst könnte das Postfach-Passwort im Klartext gehen.
+    requireTLS: !cfg.secure,
     auth: cfg.user ? { user: cfg.user, pass: cfg.pass } : undefined,
     connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000
   });
