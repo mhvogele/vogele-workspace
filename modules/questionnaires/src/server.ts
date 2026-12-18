@@ -39,7 +39,10 @@ export default defineServerModule({
   description: 'Fragebögen erstellen, per Link teilen und Antworten auswerten.',
   icon: 'form',
   guestLevels: ['view', 'comment'],
-  notifications: [{ type: 'answered', label: 'Neue Antwort auf einen Fragebogen', email: true }],
+  notifications: [
+    { type: 'answered', label: 'Neue Antwort auf einen Fragebogen', email: true },
+    { type: 'opened', label: 'Fragebogen für Kunden geöffnet' }
+  ],
   migrations: [{
     id: '001-start',
     sql: `CREATE TABLE m_questionnaires_forms (
@@ -201,6 +204,10 @@ export default defineServerModule({
       ctx.db.run('UPDATE m_questionnaires_forms SET status = ?, token = ?, password_hash = ?, expires_at = ?, updated_at = ?, updated_by_name = ? WHERE id = ?',
         b.status, token, hash, expires, nextStamp(f.updated_at), who(req.principal), f.id);
       ctx.audit.log(req, 'questionnaire.shared', { id: f.id, status: b.status, password: !!hash, expiresAt: expires, renewed: !!b.renewLink });
+      if (b.status === 'open' && f.status !== 'open') {
+        ctx.notify.send({ projectId: req.projectId, type: 'opened', actor: req.principal, path: `/${f.id}`, groupKey: f.id, clients: true,
+          title: `Fragebogen zum Ausfüllen: ${f.title}`, body: `geöffnet von ${who(req.principal)}` });
+      }
       return toForm(load(req.projectId, f.id, req.principal), req.principal);
     });
 
@@ -340,6 +347,11 @@ export default defineServerModule({
       const { changes } = ctx.db.run('DELETE FROM m_questionnaires_responses WHERE form_id = ? AND created_at < ?', f.id, before);
       if (changes) ctx.audit.log({ projectId: f.project_id, principal: null }, 'questionnaire.retention', { id: f.id, deleted: changes });
     }
+  },
+
+  portalSummary({ projectId, since }, ctx) {
+    const rows = ctx.db.all<{ id: string }>("SELECT id FROM m_questionnaires_forms WHERE project_id = ? AND status = 'open' AND updated_at > ?", projectId, since ?? '1970-01-01');
+    return [{ label: rows.length === 1 ? 'Fragebogen zum Ausfüllen' : 'Fragebögen zum Ausfüllen', count: rows.length, path: rows.length === 1 ? `/${rows[0].id}` : undefined }];
   },
 
   assistantContext(projectId, ctx) {

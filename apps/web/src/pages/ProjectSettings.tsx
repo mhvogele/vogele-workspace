@@ -66,10 +66,11 @@ function Guests({ projectId }: { projectId: string }) {
   const modules = useLoad(() => api.get<ModuleInfo[]>('/api/modules'));
   const [edit, setEdit] = useState<PublicGuest | 'new' | null>(null);
   const [link, setLink] = useState<string | null>(null);
+  const [invite, setInvite] = useState<PublicGuest | null>(null);
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await guests.reload(); });
   return (
     <Card title="Kundenzugänge" actions={<Button variant="primary" onClick={() => setEdit('new')}>Neuer Zugang</Button>}>
-      <p className="muted small">Kunden brauchen kein Konto. Sie bekommen einen persönlichen Link, optional mit Passwort und Ablaufdatum. Rechte gelten je Modul.</p>
+      <p className="muted small">Kunden bekommen einen persönlichen Link, optional mit Passwort und Ablaufdatum. Rechte gelten je Modul. Mit „Ins Kundenportal“ meldet sich der Kunde mit E-Mail und Passwort an und sieht alle seine Projekte an einem Ort.</p>
       {guests.loading ? <Spinner /> : !guests.data?.length ? <Empty title="Noch keine Zugänge" /> : (
         <table className="table">
           <thead><tr><th>Zugang</th><th>Rechte</th><th>Status</th><th /></tr></thead>
@@ -81,10 +82,14 @@ function Guests({ projectId }: { projectId: string }) {
                 <td className="small">
                   {g.revokedAt ? <Badge tone="off">gesperrt</Badge> : g.expiresAt && g.expiresAt < new Date().toISOString() ? <Badge tone="warn">abgelaufen</Badge> : <Badge tone="ok">aktiv</Badge>}
                   {g.hasPassword && <> <Badge>Passwort</Badge></>}
+                  {g.portal && <> <Badge tone="info">{g.portal.hasPassword ? 'Portal' : 'Portal: Einladung offen'}</Badge></>}
                   <div className="muted">zuletzt: {fmtDate(g.lastUsedAt)}</div>
                 </td>
                 <td><div className="row" style={{ justifyContent: 'flex-end' }}>
                   <Button variant="ghost" onClick={() => setEdit(g)}>Bearbeiten</Button>
+                  {!g.portal || !g.portal.hasPassword
+                    ? <Button variant="ghost" onClick={() => setInvite(g)}>{g.portal ? 'Einladung erneut' : 'Ins Kundenportal'}</Button>
+                    : <Button variant="ghost" onClick={() => act.run(() => api.del(`/api/projects/${projectId}/guests/${g.id}/portal`))}>Aus dem Portal</Button>}
                   <Button variant="ghost" onClick={() => act.run(async () => setLink((await api.post<{ link: string }>(`/api/projects/${projectId}/guests/${g.id}/link`)).link))}>Neuer Link</Button>
                   <Button variant="ghost" onClick={() => act.run(() => api.patch(`/api/projects/${projectId}/guests/${g.id}`, { revoked: !g.revokedAt }))}>{g.revokedAt ? 'Entsperren' : 'Sperren'}</Button>
                 </div></td>
@@ -96,6 +101,7 @@ function Guests({ projectId }: { projectId: string }) {
       <ErrorNote error={act.error} />
       {edit && <GuestForm projectId={projectId} guest={edit === 'new' ? null : edit} modules={modules.data ?? []}
         onClose={() => setEdit(null)} onSaved={(l) => { setEdit(null); if (l) setLink(l); void guests.reload(); }} />}
+      {invite && <PortalInvite projectId={projectId} guest={invite} onClose={() => setInvite(null)} onDone={() => void guests.reload()} />}
       {link && (
         <Modal title="Link für den Kunden" onClose={() => setLink(null)}>
           <p>Diesen Link an den Kunden schicken. Er wird nur jetzt angezeigt; später lässt sich ein neuer erzeugen.</p>
@@ -103,6 +109,40 @@ function Guests({ projectId }: { projectId: string }) {
         </Modal>
       )}
     </Card>
+  );
+}
+
+function PortalInvite({ projectId, guest, onClose, onDone }: { projectId: string; guest: PublicGuest; onClose: () => void; onDone: () => void }) {
+  const mail = useLoad(() => api.get<{ mailEnabled: boolean }>('/api/me/notification-settings'));
+  const [email, setEmail] = useState(guest.portal?.email ?? guest.email);
+  const [send, setSend] = useState(true);
+  const [result, setResult] = useState<{ setupLink: { url: string; expiresAt: string } | null; mailed: boolean } | null>(null);
+  const go = useAction(async () => {
+    const mailOn = !!mail.data?.mailEnabled && send;
+    setResult(await api.post(`/api/projects/${projectId}/guests/${guest.id}/portal`, { email, send: mailOn }));
+    onDone();
+  });
+  return (
+    <Modal title="Ins Kundenportal" onClose={onClose}>
+      {!result ? (
+        <div className="stack">
+          <p className="muted small">Der Kunde meldet sich mit dieser E-Mail und einem eigenen Passwort an und sieht alle Projekte, für die er einen Zugang hat. Gibt es schon ein Kundenkonto mit dieser E-Mail, kommt dieses Projekt dazu.</p>
+          <Field label="E-Mail des Kunden"><Input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+          {mail.data?.mailEnabled
+            ? <Check checked={send} onChange={setSend}>Einladung direkt per E-Mail senden</Check>
+            : <p className="small muted">Der E-Mail-Versand ist nicht eingerichtet. Du bekommst den Einladungslink zum Weiterleiten.</p>}
+          <ErrorNote error={go.error} />
+          <div className="row"><Button variant="primary" disabled={!email} busy={go.busy} onClick={() => go.run()}>Aufnehmen</Button><Button variant="ghost" onClick={onClose}>Abbrechen</Button></div>
+        </div>
+      ) : (
+        <div className="stack">
+          {!result.setupLink ? <p>Der Kunde hat schon ein Passwort. Das Projekt erscheint ab sofort in seinem Portal.</p>
+            : result.mailed ? <p>Einladung an <b>{email}</b> gesendet. Der Link gilt bis {fmtDate(result.setupLink.expiresAt, false)}.</p>
+            : <><p>Diesen Einladungslink an <b>{email}</b> schicken (gültig bis {fmtDate(result.setupLink.expiresAt, false)}):</p><CopyField value={result.setupLink.url} /></>}
+          <div><Button onClick={onClose}>Fertig</Button></div>
+        </div>
+      )}
+    </Modal>
   );
 }
 

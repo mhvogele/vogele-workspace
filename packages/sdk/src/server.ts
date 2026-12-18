@@ -184,11 +184,25 @@ export interface NotifyInput {
    * am selben Block). Dann gibt es keine zweite E-Mail.
    */
   groupKey?: string;
+  /**
+   * Auch Kunden im Kundenportal per E-Mail informieren (nur wer das Modul sehen darf und
+   * E-Mails nicht abgeschaltet hat). Für Dinge, die der Kunde ansehen oder erledigen soll.
+   */
+  clients?: boolean;
 }
 
 export interface NotifyService {
   /** Benachrichtigt alle VOGELE-Personen mit Zugriff auf das Projekt (nach ihren Einstellungen). Wirft nie. */
   send(input: NotifyInput): void;
+}
+
+/** Eine Zeile im Kundenportal, z. B. „2 Entwürfe warten auf Freigabe“ */
+export interface PortalItem {
+  label: string;
+  /** 0 = nichts Neues (die Zeile wird dann nicht angezeigt) */
+  count: number;
+  /** Ziel im Modul, z. B. '/abc' */
+  path?: string;
 }
 
 export interface AiService {
@@ -289,6 +303,11 @@ export interface ServerModule {
    * (z. B. nicht freigeschaltete Präsentationen) schränken hier weiter ein.
    */
   canReadFile?(fileId: string, principal: Principal, ctx: ModuleContext): boolean;
+  /**
+   * Was ist für diesen Kunden neu oder offen? Für die Übersicht im Kundenportal.
+   * `since` ist der letzte Besuch (null = noch nie da). Nur Dinge, die dieser Zugang sehen darf.
+   */
+  portalSummary?(input: { projectId: string; principal: Principal; since: string | null }, ctx: ModuleContext): PortalItem[];
   /** Kurze Zusammenfassung für den Claude-Assistenten (was liegt in diesem Projekt?) */
   assistantContext?(projectId: string, ctx: ModuleContext): string;
 }

@@ -205,8 +205,8 @@ export default defineServerModule({
       touch(it.id, 'open');
       ctx.audit.log(req, 'approval.version', { id: it.id, version: number, file: info.name });
       ctx.events.emit('approvals.version', { projectId: req.projectId, itemId: it.id, version: number });
-      ctx.notify.send({ projectId: req.projectId, type: 'version', actor: req.principal, path: `/${it.id}`,
-        title: `${it.title}: Version ${number} hochgeladen`, body: `von ${who(req.principal)}${req.body.note ? `\n${req.body.note}` : ''}` });
+      ctx.notify.send({ projectId: req.projectId, type: 'version', actor: req.principal, path: `/${it.id}`, clients: true, groupKey: it.id,
+        title: `${it.title}: Version ${number} zur Freigabe`, body: `von ${who(req.principal)}${req.body.note ? `\n${req.body.note}` : ''}` });
       return toVersion(loadVersion(req.projectId, id));
     });
 
@@ -316,6 +316,17 @@ export default defineServerModule({
     ctx.db.tx(() => {
       for (const t of ['sends', 'marks', 'decisions', 'versions', 'items']) ctx.db.run(`DELETE FROM m_approvals_${t} WHERE project_id = ?`, projectId);
     });
+  },
+
+  portalSummary({ projectId, since }, ctx) {
+    const waiting = ctx.db.all<{ id: string }>(`SELECT i.id FROM m_approvals_items i WHERE i.project_id = ? AND i.archived = 0 AND i.status = 'open'
+      AND EXISTS (SELECT 1 FROM m_approvals_versions v WHERE v.item_id = i.id)`, projectId);
+    const fresh = ctx.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM m_approvals_versions v JOIN m_approvals_items i ON i.id = v.item_id
+      WHERE v.project_id = ? AND i.archived = 0 AND v.created_at > ?`, projectId, since ?? '1970-01-01')!.n;
+    return [
+      { label: waiting.length === 1 ? 'Entwurf wartet auf Ihre Freigabe' : 'Entwürfe warten auf Ihre Freigabe', count: waiting.length, path: waiting.length === 1 ? `/${waiting[0].id}` : undefined },
+      ...(since ? [{ label: fresh === 1 ? 'neue Entwurfsversion' : 'neue Entwurfsversionen', count: fresh }] : [])
+    ];
   },
 
   assistantContext(projectId, ctx) {

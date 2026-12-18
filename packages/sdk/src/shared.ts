@@ -41,6 +41,27 @@ export interface PublicGuest {
   revokedAt: string | null;
   createdAt: string;
   lastUsedAt: string | null;
+  /** Im Kundenportal (Anmeldung mit E-Mail und Passwort)? */
+  portal: { email: string; hasPassword: boolean; active: boolean } | null;
+}
+
+/** Kundenkonto im Kundenportal (sieht alle Projekte, für die es einen Zugang hat) */
+export interface PortalClient {
+  id: string;
+  email: string;
+  name: string;
+  emailUpdates: boolean;
+}
+
+/** Ein Projekt in der Portal-Übersicht */
+export interface PortalProject {
+  guestId: string;
+  slug: string;
+  name: string;
+  client: string;
+  color: string;
+  lastVisit: string | null;
+  items: { moduleId: string; moduleName: string; label: string; count: number; path?: string }[];
 }
 
 /** Wer gerade eine Anfrage stellt. */

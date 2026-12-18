@@ -68,7 +68,11 @@ export default defineServerModule({
     CREATE TABLE m_vspace_images (
       id TEXT PRIMARY KEY, deck_id TEXT NOT NULL REFERENCES m_vspace_decks(id) ON DELETE CASCADE, project_id TEXT NOT NULL,
       file_id TEXT NOT NULL, name TEXT NOT NULL, original_name TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(deck_id, name))`
+  }, {
+    id: '002-shared-at',
+    sql: 'ALTER TABLE m_vspace_decks ADD COLUMN shared_at TEXT'
   }],
+  notifications: [{ type: 'shared', label: 'Präsentation für Kunden freigeschaltet' }],
 
   routes(r, ctx) {
     const fw = () => framework(ctx);
@@ -217,8 +221,14 @@ export default defineServerModule({
       if (b.link === 'create' && !token) token = secureToken();
       if (b.link === 'renew') token = secureToken();
       if (b.link === 'remove') token = null;
-      ctx.db.run('UPDATE m_vspace_decks SET visible = ?, share_token = ?, share_expires_at = ? WHERE id = ?',
-        b.visible === undefined ? d.visible : +b.visible, token, b.expiresAt === undefined ? d.share_expires_at : b.expiresAt, d.id);
+      const nowVisible = b.visible === true && !d.visible;
+      ctx.db.run('UPDATE m_vspace_decks SET visible = ?, share_token = ?, share_expires_at = ?, shared_at = CASE WHEN ? THEN ? ELSE shared_at END WHERE id = ?',
+        b.visible === undefined ? d.visible : +b.visible, token, b.expiresAt === undefined ? d.share_expires_at : b.expiresAt, +nowVisible, new Date().toISOString(), d.id);
+      if (nowVisible) {
+        const title = (JSON.parse(d.data) as { title?: string }).title || 'Präsentation';
+        ctx.notify.send({ projectId: req.projectId, type: 'shared', actor: req.principal, path: `/${d.id}`, groupKey: d.id, clients: true,
+          title: `Neue Präsentation: ${title}`, body: `freigeschaltet von ${who(req.principal)}` });
+      }
       ctx.audit.log(req, 'vspace.shared', { id: d.id, visible: b.visible, link: b.link });
       return toDeck(load(req.projectId, d.id, req.principal), req.principal);
     });
@@ -307,6 +317,12 @@ export default defineServerModule({
   canReadFile(fileId, principal, ctx) {
     if (principal.kind === 'user') return true;
     return !!ctx.db.get(`SELECT 1 FROM m_vspace_images i JOIN m_vspace_decks d ON d.id = i.deck_id WHERE i.file_id = ? AND d.visible = 1`, fileId);
+  },
+
+  portalSummary({ projectId, since }, ctx) {
+    const rows = ctx.db.all<{ id: string }>('SELECT id FROM m_vspace_decks WHERE project_id = ? AND visible = 1 AND MAX(updated_at, COALESCE(shared_at, \'\')) > ?', projectId, since ?? '1970-01-01');
+    return [{ label: since ? (rows.length === 1 ? 'neue oder geänderte Präsentation' : 'neue oder geänderte Präsentationen') : (rows.length === 1 ? 'Präsentation' : 'Präsentationen'),
+      count: rows.length, path: rows.length === 1 ? `/${rows[0].id}` : undefined }];
   },
 
   assistantContext(projectId, ctx) {

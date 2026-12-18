@@ -151,5 +151,41 @@ CREATE TABLE notification_prefs (
   PRIMARY KEY (user_id, type)
 );
 `
+  },
+  {
+    id: '004-portal',
+    sql: `
+CREATE TABLE clients (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL DEFAULT '',
+  password_hash TEXT,
+  setup_token_hash TEXT,
+  setup_expires_at TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  email_updates INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  created_by TEXT,
+  last_login_at TEXT
+);
+
+CREATE TABLE client_sessions (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  ip TEXT, user_agent TEXT
+);
+
+CREATE TABLE client_visits (
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  seen_at TEXT NOT NULL,
+  PRIMARY KEY (client_id, project_id)
+);
+
+ALTER TABLE guests ADD COLUMN client_id TEXT REFERENCES clients(id) ON DELETE SET NULL;
+CREATE INDEX guests_client ON guests(client_id);
+`
   }
 ];

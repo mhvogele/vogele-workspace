@@ -71,6 +71,7 @@ Regeln:
 - Gleichzeitiges Bearbeiten: `baseUpdatedAt` annehmen und mit `assertFresh()` prüfen, neuen Stand mit `nextStamp()` setzen.
 - Verlauf: `ctx.history.record({ projectId, kind, entityId, data, byName })` bei jedem Speichern; Routen `…/history`, `…/history/:rid`, `…/restore/:rid` nach dem Muster der Notizen.
 - Benachrichtigungen: Arten im Modul unter `notifications: [{ type: 'decided', label: '…', email: true }]` angeben und dann `ctx.notify.send({ projectId, type, title, body, path, actor: req.principal, groupKey })` aufrufen. Der Kern verteilt an Admins und Projektmitglieder nach deren Einstellungen, lässt den Auslöser aus und fasst gleiche `groupKey` innerhalb einer Stunde zusammen.
+- Kundenportal: `portalSummary({ projectId, principal, since }, ctx)` liefert Zeilen wie `{ label: 'Entwürfe warten auf Ihre Freigabe', count: 2, path: '/abc' }`. Nur zählen, was dieser Zugang sehen darf. Mit `clients: true` in `ctx.notify.send` bekommen auch Portal-Kunden (mit Zugriff auf das Modul) eine E-Mail.
 - Andere Projekte: `ctx.access.level(principal, projectId)` und `ctx.access.projects(principal)` (z. B. Vorlage aus einem anderen Projekt übernehmen). Liefert nur Projekte, in denen das Modul an ist und die Person Zugriff hat.
 
 Verfügbare Bausteine stehen in `packages/sdk/src/server.ts` (vollständig kommentiert).

@@ -13,6 +13,7 @@ import { Core } from './core/core';
 import type { ClientFactory } from './core/ai';
 import type { MailTransport } from './core/mail';
 import { notificationRoutes } from './core/routes/notifications';
+import { portalRoutes } from './core/routes/portal';
 import { installHttpBasics } from './core/http';
 import { authRoutes } from './core/routes/auth';
 import { bootstrapAdmin, userRoutes } from './core/routes/users';
@@ -49,6 +50,7 @@ export async function buildApp(config: Config, modules: ServerModule[], opts: Bu
   userRoutes(app, core);
   projectRoutes(app, core);
   notificationRoutes(app, core);
+  portalRoutes(app, core);
   mountModules(app, core);
 
   app.all('/api/*', async (_req, reply) => reply.status(404).send({ error: 'Unbekannte Adresse.', code: 'not_found' }));

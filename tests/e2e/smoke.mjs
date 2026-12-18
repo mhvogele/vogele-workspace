@@ -233,6 +233,35 @@ try {
   await page.goto(`${BASE}/admin`);
   await page.getByText('E-Mail-Versand').waitFor();
 
+  step('Kundenportal: Zugang aufnehmen, Kunde richtet Passwort ein, sieht Neues und öffnet das Projekt');
+  await page.goto(`${BASE}/p/${slug}/einstellungen`);
+  await page.getByRole('button', { name: 'Ins Kundenportal' }).first().click();
+  await page.getByLabel('E-Mail des Kunden').fill('erika@kunde.test');
+  await page.getByRole('button', { name: 'Aufnehmen' }).click();
+  const invite = await page.locator('.modal input[readonly]').inputValue();
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  await page.getByText('Portal: Einladung offen').waitFor();
+  const kc = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const k = await kc.newPage();
+  k.on('pageerror', (e) => errors.push(String(e)));
+  await k.goto(invite);
+  await k.getByLabel('Neues Passwort').fill('kunden-passwort-123');
+  await k.getByLabel('Passwort wiederholen').fill('kunden-passwort-123');
+  await k.getByRole('button', { name: 'Speichern und anmelden' }).click();
+  await k.getByRole('heading', { name: 'Ihre Projekte' }).waitFor();
+  await k.locator('.portal-card').first().waitFor();
+  await k.screenshot({ path: path.join(OUT, 'portal.png') });
+  await k.getByRole('button', { name: 'Öffnen' }).first().click();
+  await k.waitForURL(/\/p\//);
+  await k.getByRole('link', { name: 'Alle Projekte' }).click();
+  await k.getByRole('heading', { name: 'Ihre Projekte' }).waitFor();
+  await k.getByRole('button', { name: 'Abmelden' }).click();
+  await k.waitForURL(/\/login/);
+  await k.getByLabel('E-Mail').fill('erika@kunde.test');
+  await k.getByLabel('Passwort').fill('kunden-passwort-123');
+  await k.getByRole('button', { name: 'Anmelden' }).click();
+  await k.getByRole('heading', { name: 'Ihre Projekte' }).waitFor();
+
   if (errors.length) throw new Error('Fehler im Browser:\n' + errors.join('\n'));
   console.log('✓ Durchstich erfolgreich');
 } finally {

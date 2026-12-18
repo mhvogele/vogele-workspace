@@ -192,6 +192,13 @@ export default defineServerModule({
     ctx.db.run('DELETE FROM m_notes_notes WHERE project_id = ?', projectId);
   },
 
+  portalSummary({ projectId, principal, since }, ctx) {
+    if (!since) return [];
+    const rows = ctx.db.all<{ id: string }>('SELECT id FROM m_notes_notes WHERE project_id = ? AND internal = 0 AND updated_at > ? AND updated_by_name <> ?',
+      projectId, since, principal.name);
+    return [{ label: rows.length === 1 ? 'neue oder geänderte Notiz' : 'neue oder geänderte Notizen', count: rows.length, path: rows.length === 1 ? `/${rows[0].id}` : undefined }];
+  },
+
   assistantContext(projectId, ctx) {
     const rows = ctx.db.all<NoteRow>('SELECT title, body, format FROM m_notes_notes WHERE project_id = ? ORDER BY pinned DESC, priority DESC, updated_at DESC LIMIT 5', projectId);
     if (!rows.length) return '';

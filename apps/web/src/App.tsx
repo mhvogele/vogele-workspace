@@ -10,6 +10,7 @@ import { ProjectPage } from './pages/ProjectPage';
 import { Admin } from './pages/Admin';
 import { Account } from './pages/Account';
 import { PublicPage } from './pages/PublicPage';
+import { Portal } from './pages/Portal';
 
 export function App() {
   return (
@@ -17,6 +18,8 @@ export function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/einrichten/:token" element={<Setup />} />
+        <Route path="/kunde/einrichten/:token" element={<Setup portal />} />
+        <Route path="/portal" element={<Portal />} />
         <Route path="/g/:token" element={<GuestEnter />} />
         <Route path="/o/:moduleId/*" element={<PublicPage />} />
         <Route path="*" element={<Private />} />
@@ -27,9 +30,10 @@ export function App() {
 
 /** Alles hinter der Anmeldung */
 function Private() {
-  const { principal, ready } = useSession();
+  const { principal, client, ready } = useSession();
   const loc = useLocation();
   if (!ready) return <Spinner />;
+  if (!principal && client) return <Navigate to="/portal" replace />;
   if (!principal) return <Navigate to={`/login?weiter=${encodeURIComponent(loc.pathname)}`} replace />;
   return (
     <Layout>

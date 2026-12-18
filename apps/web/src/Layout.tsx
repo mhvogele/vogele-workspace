@@ -6,7 +6,7 @@ import { useSession } from './session';
 import { Bell } from './Bell';
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { principal, refresh, version } = useSession();
+  const { principal, client, refresh, version } = useSession();
   const nav = useNavigate();
   const logout = async () => { await api.post('/api/logout'); await refresh(); nav('/login'); };
   const staff = principal?.kind === 'user';
@@ -22,6 +22,7 @@ export function Layout({ children }: { children: ReactNode }) {
           {staff && principal.role === 'admin' && <NavLink to="/admin">Verwaltung</NavLink>}
           {staff && <Bell />}
           {staff && <NavLink to="/konto">{principal.name || principal.email}</NavLink>}
+          {!staff && client && <NavLink to="/portal">Alle Projekte</NavLink>}
           {!staff && principal && <span className="muted small">{principal.name || 'Kundenzugang'}</span>}
           <Button variant="ghost" onClick={logout}>Abmelden</Button>
         </nav>

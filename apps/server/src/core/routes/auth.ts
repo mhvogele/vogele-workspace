@@ -10,6 +10,7 @@ import { guestUsable, SESSION_COOKIE, type GuestRow, type UserRow } from '../aut
 import { hashPassword, hashToken, passwordProblem, RateLimiter, verifyPassword } from '../security';
 import { clearSessionCookie, clientIp, parse, requireUser, setSessionCookie, userAgent } from '../http';
 import { publicUser } from './users';
+import { CLIENT_COOKIE, clearClientCookie, publicClient, setClientCookie, type ClientRow } from '../portal';
 
 export function authRoutes(app: FastifyInstance, core: Core) {
   const limiter = new RateLimiter(8, 15 * 60_000);
@@ -21,6 +22,8 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     const p = req.principal;
     return {
       principal: p,
+      /** Angemeldet im Kundenportal? (eigene Sitzung, unabhängig vom geöffneten Projekt) */
+      client: (() => { const c = core.clients.fromToken(req.cookies?.[CLIENT_COOKIE]); return c ? publicClient(c) : null; })(),
       version: core.config.version,
       aiAvailable: core.ai.globalEnabled()
     };
@@ -32,7 +35,19 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     if (limiter.blocked(key) || ipLimiter.blocked(clientIp(req))) throw new HttpError(429, 'Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.', 'rate');
     const u = get<UserRow>(core.db, 'SELECT * FROM users WHERE email = ?', body.email);
     // Passwort immer prüfen (bei unbekannten Konten gegen einen Vergleichs-Hash), damit die Antwortzeit nichts verrät
-    const ok = verifyPassword(body.password, u?.password_hash);
+    // Kein VOGELE-Konto? Dann ist es vielleicht ein Kundenkonto (Kundenportal).
+    const c = u ? undefined : get<ClientRow>(core.db, 'SELECT * FROM clients WHERE email = ?', body.email);
+    const ok = verifyPassword(body.password, u ? u.password_hash : c?.password_hash);
+    if (!u && c && c.active && ok) {
+      limiter.reset(key);
+      run(core.db, 'UPDATE clients SET last_login_at = ? WHERE id = ?', new Date().toISOString(), c.id);
+      const old = req.cookies?.[SESSION_COOKIE];
+      if (old) core.auth.destroySession(old);
+      clearSessionCookie(core, reply);
+      setClientCookie(reply, core.config.secureCookies, core.clients.createSession(c.id, clientIp(req), userAgent(req)));
+      core.audit.write({ projectId: null, principal: null, action: 'portal.login', detail: { email: c.email }, ip: clientIp(req) });
+      return { ok: true, portal: true };
+    }
     if (!u || !u.active || !ok) {
       limiter.fail(key);
       ipLimiter.fail(clientIp(req));
@@ -49,6 +64,10 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     const t = req.cookies?.[SESSION_COOKIE];
     if (t) core.auth.destroySession(t);
     clearSessionCookie(core, reply);
+    // Abmelden heißt auch: aus dem Kundenportal abmelden
+    const ct = req.cookies?.[CLIENT_COOKIE];
+    if (ct) core.clients.destroySession(ct);
+    clearClientCookie(reply, core.config.secureCookies);
     return { ok: true };
   });
 

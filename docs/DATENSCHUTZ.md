@@ -15,6 +15,8 @@ Stand: 17.12.2026. Das ist eine technische Bestandsaufnahme, keine Rechtsberatun
 | VOGELE-Konten: Name, E-Mail, Passwort-Hash, letzte Anmeldung | Datenbank | bis zur Deaktivierung/Löschung |
 | Sitzungen: Token-Hash, IP, Browser | Datenbank | 30 Tage, abgelaufene werden täglich gelöscht |
 | Kundenzugänge: Bezeichnung, optional Name/E-Mail, Rechte, letzte Nutzung | Datenbank | bis zum Löschen des Zugangs/Projekts |
+| Kundenportal-Konten: E-Mail, Name, Passwort-Hash, Einstellung „E-Mail bei Neuem“, letzte Anmeldung, letzter Besuch je Projekt | Datenbank | bis zum Löschen; ohne Zugang zu einem Projekt sieht das Konto nichts mehr |
+| Benachrichtigungen (Titel, kurzer Text, Link) je VOGELE-Konto, Einstellungen je Art | Datenbank | 90 Tage, dann automatisch gelöscht |
 | Protokoll: wer hat wann was getan (ohne Inhalte), bei Anmeldungen die IP | Datenbank | bis zum Löschen des Projekts (Workspace-Protokoll unbegrenzt – Frist festlegen, s. u.) |
 | Fragebogen-Antworten, Name (falls abgefragt), Zeitpunkt der Einwilligung | Datenbank | Löschfrist je Fragebogen (Standard 365 Tage, automatisch) |
 | Freigaben: Name, Zeit, Version, Datei-Prüfsumme, **IP und Browser** | Datenbank, unveränderlich | bis zum Löschen des Projekts (Nachweis) |
@@ -22,7 +24,9 @@ Stand: 17.12.2026. Das ist eine technische Bestandsaufnahme, keine Rechtsberatun
 
 Nicht gespeichert: keine Tracking- oder Analyse-Cookies, keine IP bei öffentlichen Fragebögen, kein Verlauf von Claude-Gesprächen (der Assistent behält nichts; im Protokoll steht nur „Claude genutzt“ mit Tokenzahl).
 
-Cookies: nur das technisch notwendige Sitzungs-Cookie `vw_session` (httpOnly, Secure, SameSite=Lax). Kein Cookie-Banner nötig.
+Cookies: nur technisch notwendige Sitzungs-Cookies, `vw_session` und für das Kundenportal `vw_client` (beide httpOnly, Secure, SameSite=Lax). Kein Cookie-Banner nötig.
+
+E-Mails (Benachrichtigungen, Einladungen) gehen über das in der Verwaltung eingetragene Postfach. Kunden bekommen E-Mails nur, wenn sie im Portal sind, und können sie dort abschalten. Mit dem Mail-Anbieter (z. B. Mittwald) ist ein AV-Vertrag nötig, der meist schon mit dem Hosting besteht.
 Schrift (Commissioner) wird vom eigenen Server geladen.
 
 ## Claude (Anthropic)

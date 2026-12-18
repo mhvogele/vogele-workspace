@@ -478,6 +478,13 @@ h6{font-size:9pt;text-transform:uppercase;letter-spacing:.08em;margin:.6em 0 .2e
       WHERE b.id = ? AND b.deleted_at IS NULL AND p.deleted_at IS NULL`, f.block_id);
   },
 
+  portalSummary({ projectId, principal, since }, ctx) {
+    if (!since) return [];
+    const n = ctx.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM m_website_blocks WHERE project_id = ? AND deleted_at IS NULL
+      AND text_updated_at > ? AND text_updated_by_name <> ?`, projectId, since, principal.name)!.n;
+    return [{ label: n === 1 ? 'Website-Text wurde überarbeitet' : 'Website-Texte wurden überarbeitet', count: n }];
+  },
+
   assistantContext(projectId, ctx) {
     const pages = ctx.db.all<PageRow>('SELECT * FROM m_website_pages WHERE project_id = ? AND deleted_at IS NULL ORDER BY section, position', projectId);
     if (!pages.length) return '';

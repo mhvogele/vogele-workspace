@@ -11,7 +11,8 @@ import type { FastifyInstance } from 'fastify';
 import { newId } from '@vw/sdk/shared';
 import type { Core } from './core/core';
 import { SESSION_COOKIE } from './core/auth';
-import { get } from './db';
+import { get, run } from './db';
+import { hashPassword } from './core/security';
 import { issueSetupLink } from './core/routes/users';
 
 type Res = { status: number; json: any };
@@ -43,6 +44,9 @@ function banner(lines: string[]) {
   const bar = '='.repeat(78);
   console.log(`\n${bar}\n${lines.join('\n')}\n${bar}\n`);
 }
+
+const DEMO_CLIENT = 'erika@nordwerk.example';
+const DEMO_CLIENT_PW = 'demo-kunde-2026';
 
 export async function seedDemo(app: FastifyInstance, core: Core) {
   const admin = get<{ id: string; email: string; password_hash: string | null }>(core.db, `SELECT id, email, password_hash FROM users WHERE role = 'admin' AND active = 1 ORDER BY created_at LIMIT 1`);
@@ -196,7 +200,7 @@ export async function seedDemo(app: FastifyInstance, core: Core) {
 
   // Kundenzugang
   const guest = await c.post(`/api/projects/${p1.id}/guests`, {
-    label: 'Nordwerk Marketing', name: 'Erika Muster',
+    label: 'Nordwerk Marketing', name: 'Erika Muster', email: DEMO_CLIENT,
     permissions: { website: 'edit', notes: 'view', questionnaires: 'comment', approvals: 'comment', vspace: 'view' }
   });
 
@@ -222,6 +226,12 @@ export async function seedDemo(app: FastifyInstance, core: Core) {
       { type: 'outro', title: 'Nächste Schritte', kicker: 'Wie es weitergeht', headline: 'Was uns verbindet?<br><span class=\'lt\'>Kreation.</span>', text: 'Ein kurzer Abschlusstext: wie es nach der Präsentation weitergeht.' }
     ]
   });
+  // Kundenportal: dieselbe Kundin hat Zugang zu beiden Projekten, festes Demo-Passwort
+  const guest2 = await c.post(`/api/projects/${p2.id}/guests`, { label: 'Bäckerei', name: 'Erika Muster', email: DEMO_CLIENT, permissions: { notes: 'view', vspace: 'view' } });
+  await c.post(`/api/projects/${p1.id}/guests/${guest.guest.id}/portal`, {});
+  await c.post(`/api/projects/${p2.id}/guests/${guest2.guest.id}/portal`, {});
+  run(core.db, 'UPDATE clients SET password_hash = ?, name = ?, setup_token_hash = NULL WHERE email = ?', hashPassword(DEMO_CLIENT_PW), 'Erika Muster', DEMO_CLIENT);
+
   await c.post(`/api/p/${p2.id}/m/notes/notes`, { title: 'Hinweis', pinned: true, body: 'Dieses Projekt ist erfunden. Die Präsentation ist die Vorlage aus dem V-SPACE-Repo. Die Website ist leer: Unter „Website“ → „Struktur übernehmen“ lässt sich die Sitemap aus dem Beispiel-Website-Projekt kopieren.' });
 
   core.auth.destroySession(token);
@@ -231,7 +241,10 @@ export async function seedDemo(app: FastifyInstance, core: Core) {
     '   - Bäckerei Sonnenschein (V-SPACE-Vorlage aus dem Repo, leere Sitemap)',
     '',
     '3. Kundensicht testen (am besten in einem privaten Browserfenster):',
-    `   ${guest.link}`
+    `   ${guest.link}`,
+    '',
+    '4. Kundenportal (alle Projekte einer Kundin): unter /login anmelden mit',
+    `   ${DEMO_CLIENT} / ${DEMO_CLIENT_PW}   (nur für die Demo)`
   );
   banner(info);
 }

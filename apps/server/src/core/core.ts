@@ -17,6 +17,7 @@ import { Settings } from './settings';
 import { AiGateway, defaultFactory, type ClientFactory } from './ai';
 import { Mailer, smtpTransport, type MailTransport } from './mail';
 import { Notifier } from './notify';
+import { Clients, guestPrincipal } from './portal';
 
 export interface LoadedModule {
   def: ServerModule;
@@ -36,6 +37,7 @@ export class Core {
   readonly ai: AiGateway;
   readonly mailer: Mailer;
   readonly notifier: Notifier;
+  readonly clients: Clients;
   readonly modules = new Map<string, LoadedModule>();
   /** Migrationen, die bei diesem Start gelaufen sind (für Protokoll und Anzeige) */
   readonly migrated: string[] = [];
@@ -63,7 +65,11 @@ export class Core {
       this.audit.write({ projectId, principal: null, moduleId: 'assistant', action: `claude.${kind}`, detail: usage }));
 
     this.mailer = new Mailer(this.settings, config.smtp, opts.mailTransport ?? smtpTransport);
-    this.notifier = new Notifier(this.db, this.mailer, config.publicUrl, (m, e) => this.log(m, e));
+    this.clients = new Clients(this.db, config.publicUrl);
+    this.notifier = new Notifier(this.db, this.mailer, config.publicUrl, (m, e) => this.log(m, e), (projectId, moduleId) => {
+      const caps = this.modules.get(moduleId)?.def.guestLevels ?? [];
+      return this.clients.mailRecipients(projectId).filter((r) => this.auth.level(guestPrincipal(r.guest), projectId, moduleId, caps) !== 'none');
+    });
 
     const seen = new Set<string>();
     for (const def of moduleDefs) {
@@ -123,6 +129,7 @@ export class Core {
   async maintenance() {
     this.auth.purgeExpired();
     this.notifier.purgeOld();
+    this.clients.purgeExpired();
     for (const m of this.modules.values()) {
       try {
         await m.def.maintenance?.(m.ctx);

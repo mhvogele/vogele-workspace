@@ -1,10 +1,12 @@
 /** Wer ist angemeldet? Wird beim Start einmal geladen und nach Login/Logout neu. */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { Principal } from '@vw/sdk/shared';
+import type { PortalClient, Principal } from '@vw/sdk/shared';
 import { api } from './api';
 
 interface Session {
   principal: Principal | null;
+  /** Angemeldet im Kundenportal (unabhängig vom geöffneten Projekt) */
+  client: PortalClient | null;
   version: string;
   aiAvailable: boolean;
   ready: boolean;
@@ -15,11 +17,11 @@ interface Session {
 const Ctx = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState({ principal: null as Principal | null, version: '', aiAvailable: false, ready: false });
+  const [state, setState] = useState({ principal: null as Principal | null, client: null as PortalClient | null, version: '', aiAvailable: false, ready: false });
   const [toastMsg, setToast] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     try {
-      const me = await api.get<{ principal: Principal | null; version: string; aiAvailable: boolean }>('/api/me');
+      const me = await api.get<{ principal: Principal | null; client: PortalClient | null; version: string; aiAvailable: boolean }>('/api/me');
       setState({ ...me, ready: true });
     } catch {
       setState((s) => ({ ...s, ready: true }));

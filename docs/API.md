@@ -48,6 +48,16 @@ Stufen: `view < comment < edit < manage` (manage = VOGELE-Konto mit Projektzugri
 - `GET /api/admin/mail` – SMTP-Einstellungen (Passwort wird nie zurückgegeben)
 - `PUT /api/admin/mail` – `{ host, port, secure, user, from, pass? }` (pass leer = unverändert, null = löschen)
 - `POST /api/admin/mail/test` – Test-E-Mail an die eigene Adresse
+- `POST /api/projects/:id/guests/:gid/portal` – Zugang ins Kundenportal aufnehmen (`{ email?, send? }`), liefert ggf. Einrichtungslink
+- `DELETE /api/projects/:id/guests/:gid/portal` – aus dem Portal nehmen
+- `GET /api/portal` – Kundenkonto und seine Projekte mit „neu/offen“ (Cookie `vw_client`)
+- `POST /api/portal/enter/:guestId` – Projekt öffnen (normale Zugangs-Sitzung)
+- `PATCH /api/portal/me` – Name, E-Mail-Benachrichtigung
+- `POST /api/portal/password` – Passwort ändern
+- `GET|POST /api/portal/setup/:token` – Passwort festlegen (Einladung, Passwort vergessen)
+- `POST /api/portal/forgot` – Link zum neuen Passwort (antwortet immer gleich)
+- `POST /api/portal/logout`
+- Anmeldung im Portal über `POST /api/login` (Antwort `{ ok, portal: true }`); `GET /api/me` liefert zusätzlich `client`.
 - `GET /api/health`
 
 ## Modul `website`

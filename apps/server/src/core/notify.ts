@@ -10,6 +10,7 @@ import { newId } from '@vw/sdk/shared';
 import type { NotificationType, NotifyInput } from '@vw/sdk/server';
 import { all, get, run, type Db } from '../db';
 import type { Mailer } from './mail';
+import type { GuestRow } from './auth';
 
 export interface NotificationTypeInfo extends NotificationType {
   /** Vollständiger Schlüssel, z. B. 'approvals.decided' */
@@ -29,11 +30,16 @@ export class Notifier {
   private types = new Map<string, NotificationTypeInfo>();
   private pending = new Set<Promise<void>>();
 
+  /** Zuletzt an Kunden gemailte Gruppen (gegen Mehrfach-E-Mails innerhalb einer Stunde) */
+  private clientSent = new Map<string, number>();
+
   constructor(
     private db: Db,
     private mailer: Mailer,
     private publicUrl: string,
-    private log: (msg: string, extra?: object) => void
+    private log: (msg: string, extra?: object) => void,
+    /** Kundenkonten mit E-Mail-Benachrichtigung, die dieses Modul im Projekt sehen dürfen */
+    private clientRecipients: (projectId: string, moduleId: string) => { email: string; name: string; guest: GuestRow }[] = () => []
   ) {}
 
   register(moduleId: string, moduleName: string, list: NotificationType[] = []) {
@@ -106,6 +112,30 @@ export class Notifier {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, newId(), u.id, input.projectId, key, title, body, link, group,
         pref.inApp ? 0 : 1, now.toISOString(), pref.inApp ? null : now.toISOString());
       if (pref.email && this.mailer.isEnabled()) this.mail(u.email, project, title, body, link);
+    }
+    if (input.clients && this.mailer.isEnabled()) this.mailClients(moduleId, input, project, title, body);
+  }
+
+  private mailClients(moduleId: string, input: NotifyInput, project: { name: string; client: string }, title: string, body: string) {
+    const now = Date.now();
+    for (const [k, t] of this.clientSent) if (now - t > GROUP_MS) this.clientSent.delete(k);
+    for (const r of this.clientRecipients(input.projectId, moduleId)) {
+      if (input.actor?.kind === 'guest' && input.actor.id === r.guest.id) continue;
+      const k = `${r.email}|${moduleId}.${input.type}|${input.groupKey ?? ''}`;
+      if (input.groupKey && this.clientSent.has(k)) continue;
+      this.clientSent.set(k, now);
+      const url = `${this.publicUrl}/portal`;
+      const text = `Guten Tag${r.name ? ' ' + r.name : ''},\n\nim Projekt „${project.name}“ gibt es Neues:\n\n${title}${body ? '\n' + body : ''}\n\nZum Kundenportal: ${url}\n\n--\nVOGELE · Diese E-Mails können Sie im Kundenportal abschalten.`;
+      const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#010101;max-width:560px">
+<p style="font-size:12px;color:#666;margin:0 0 12px">${esc(project.name)}</p>
+<p style="font-size:17px;font-weight:bold;margin:0 0 10px">${esc(title)}</p>
+${body ? `<p style="font-size:14px;line-height:1.5;margin:0 0 18px;white-space:pre-line">${esc(body)}</p>` : ''}
+<p><a href="${esc(url)}" style="display:inline-block;background:#010101;color:#fff;text-decoration:none;padding:10px 18px;font-size:14px">Zum Kundenportal</a></p>
+<p style="font-size:11px;color:#888;margin-top:28px">VOGELE · Diese E-Mails können Sie im Kundenportal abschalten.</p></div>`;
+      const job = this.mailer.send({ to: r.email, subject: `[${project.name}] ${title}`, text, html })
+        .catch((e) => this.log('E-Mail an Kunden konnte nicht gesendet werden', { error: String(e) }))
+        .finally(() => this.pending.delete(job));
+      this.pending.add(job);
     }
   }
 

@@ -21,6 +21,7 @@ export interface UserRow {
 export interface GuestRow {
   id: string; project_id: string; label: string; name: string; email: string; token_hash: string; password_hash: string | null;
   permissions: string; expires_at: string | null; revoked_at: string | null; created_at: string; created_by: string | null; last_used_at: string | null;
+  client_id?: string | null;
 }
 
 export const guestUsable = (g: GuestRow, now = new Date()) =>

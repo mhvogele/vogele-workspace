@@ -169,7 +169,11 @@ export function projectRoutes(app: FastifyInstance, core: Core) {
 
   const toGuest = (g: GuestRow): PublicGuest => ({
     id: g.id, projectId: g.project_id, label: g.label, name: g.name, email: g.email, permissions: JSON.parse(g.permissions || '{}'),
-    hasPassword: !!g.password_hash, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at, lastUsedAt: g.last_used_at
+    hasPassword: !!g.password_hash, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at, lastUsedAt: g.last_used_at,
+    portal: (() => {
+      const c = g.client_id ? core.clients.byId(g.client_id) : null;
+      return c ? { email: c.email, hasPassword: !!c.password_hash, active: !!c.active } : null;
+    })()
   });
   const guestLink = (token: string) => `${core.config.publicUrl}/g/${token}`;
   const guestBody = z.object({
@@ -228,6 +232,50 @@ export function projectRoutes(app: FastifyInstance, core: Core) {
       body.revoked === undefined ? null : +body.revoked, new Date().toISOString(), body.revoked === undefined ? null : +body.revoked, gid);
     if (body.revoked || body.permissions || body.password || body.removePassword) core.auth.destroyAllFor('guest', gid);
     core.audit.write({ projectId: p.id, principal: req.principal, action: body.revoked ? 'guest.revoked' : 'guest.updated', detail: { label: g.label } });
+    return toGuest(get<GuestRow>(core.db, 'SELECT * FROM guests WHERE id = ?', gid)!);
+  });
+
+  /**
+   * Zugang ins Kundenportal aufnehmen: Kundenkonto zur E-Mail des Zugangs holen oder anlegen.
+   * Hat das Konto noch kein Passwort, gibt es einen Einrichtungslink (14 Tage), auf Wunsch per E-Mail.
+   */
+  app.post('/api/projects/:id/guests/:gid/portal', async (req) => {
+    const p = load(req, (req.params as any).id, 'manage');
+    const gid = (req.params as any).gid;
+    const body = parse(z.object({ email: z.string().trim().toLowerCase().email('Bitte eine gültige E-Mail angeben.').max(254).optional(), send: z.boolean().default(false) }), req.body ?? {});
+    const g = get<GuestRow>(core.db, 'SELECT * FROM guests WHERE id = ? AND project_id = ?', gid, p.id);
+    if (!g) throw new HttpError(404, 'Zugang nicht gefunden.');
+    const email = body.email ?? g.email.trim().toLowerCase();
+    if (!z.string().email().safeParse(email).success) throw new HttpError(400, 'Für das Kundenportal braucht der Zugang eine E-Mail-Adresse.');
+    if (get(core.db, 'SELECT 1 FROM users WHERE email = ?', email)) throw new HttpError(409, 'Diese E-Mail gehört zu einem VOGELE-Konto.');
+    const c = core.clients.ensure(email, g.name, req.principal!.id);
+    if (!c.active) throw new HttpError(409, 'Dieses Kundenkonto ist gesperrt.');
+    run(core.db, 'UPDATE guests SET client_id = ?, email = ? WHERE id = ?', c.id, email, gid);
+    let setupLink: { url: string; expiresAt: string } | null = null;
+    let mailed = false;
+    if (!c.password_hash) {
+      setupLink = core.clients.issueSetupLink(c.id);
+      if (body.send) {
+        if (!core.mailer.isEnabled()) throw new HttpError(409, 'Der E-Mail-Versand ist nicht eingerichtet. Bitte den Link selbst schicken.');
+        const pr = get<{ name: string }>(core.db, 'SELECT name FROM projects WHERE id = ?', p.id)!;
+        await core.mailer.send({ to: email, subject: `Einladung ins VOGELE Kundenportal: ${pr.name}`,
+          text: `Guten Tag${g.name ? ' ' + g.name : ''},\n\nVOGELE hat Ihnen Zugang zum Projekt „${pr.name}“ eingerichtet. Über diesen Link legen Sie Ihr Passwort fest (gültig bis ${new Date(setupLink.expiresAt).toLocaleDateString('de-DE')}):\n\n${setupLink.url}\n\nDanach melden Sie sich unter ${core.config.publicUrl}/login mit Ihrer E-Mail und dem Passwort an und sehen alle Ihre Projekte an einem Ort.\n\nViele Grüße\nVOGELE` })
+          .catch((e) => { throw new HttpError(502, `Die E-Mail konnte nicht gesendet werden: ${String((e as Error).message ?? e).slice(0, 200)}`); });
+        mailed = true;
+      }
+    }
+    core.audit.write({ projectId: p.id, principal: req.principal, action: 'guest.portal', detail: { label: g.label, email, mailed } });
+    return { guest: toGuest(get<GuestRow>(core.db, 'SELECT * FROM guests WHERE id = ?', gid)!), setupLink, mailed };
+  });
+
+  app.delete('/api/projects/:id/guests/:gid/portal', async (req) => {
+    const p = load(req, (req.params as any).id, 'manage');
+    const gid = (req.params as any).gid;
+    const g = get<GuestRow>(core.db, 'SELECT * FROM guests WHERE id = ? AND project_id = ?', gid, p.id);
+    if (!g) throw new HttpError(404, 'Zugang nicht gefunden.');
+    run(core.db, 'UPDATE guests SET client_id = NULL WHERE id = ?', gid);
+    core.auth.destroyAllFor('guest', gid);
+    core.audit.write({ projectId: p.id, principal: req.principal, action: 'guest.portal_removed', detail: { label: g.label } });
     return toGuest(get<GuestRow>(core.db, 'SELECT * FROM guests WHERE id = ?', gid)!);
   });
 
