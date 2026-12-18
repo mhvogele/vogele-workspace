@@ -58,3 +58,13 @@ Die Funde sind an die Entwicklung im Kern weitergegeben. Vorgeschlagene Korrektu
 
 - Echter Mittwald-Container (RAM-Größe, Proxy-Zeitlimits, Volume-Backup). Nach dem ersten Deployment: RAM-Grenze im mStudio nachsehen und `NODE_OPTIONS` passend setzen.
 - Langzeitbetrieb über Tage (schleichende Lecks außerhalb der gemessenen Stellen).
+
+## Behoben (18.12.2026, gleicher Tag)
+
+| Fund | Änderung | Nachweis |
+|---|---|---|
+| Login-Bremse wächst ohne Grenze (kritisch) | E-Mail höchstens 254 Zeichen, Passwort 500; `blocked()` legt nichts mehr an; abgelaufene Schlüssel werden regelmäßig gelöscht; lange Schlüssel nur als Prüfsumme; höchstens 20.000 Schlüssel je Bremse | `resilience.test.ts` (L-01, Obergrenze); Lastskript: 400 Logins +26 MB statt Absturz |
+| Uploads ganz im Speicher | Dateityp wird vor dem Einlesen geprüft; Größen- und Anzahlgrenze je Route schon beim Empfang (`maxFileMb`, `maxFiles`); Gesamtgrenze je Anfrage; höchstens 300 MB Uploads gleichzeitig im Speicher, sonst 503 | `resilience.test.ts`; Lastskript: Spitze +102 MB statt +756 MB |
+| Export parallel | Gleicher Stand wird einmal gebaut und als gemeinsamer Puffer ausgeliefert; höchstens 20 Exporte je Person und Minute | `resilience.test.ts`; Lastskript: Spitze +69 MB statt +367 MB |
+| Anwesenheit räumt nicht auf | Aufräumen alle 30 s; höchstens 20 offene Datensätze je Person | `resilience.test.ts` (30.000 Kennungen → höchstens 20 Einträge). Das Lastskript misst weiter RSS-Zuwachs durch Müll der 30.000 Anfragen; mit 96 MB Heap läuft der Server stabil durch. |
+| Keine Speichergrenze, kein Zeitlimit | Image setzt `NODE_OPTIONS=--max-old-space-size=768` (anpassbar); `requestTimeout` 300 s (Uploads über langsame Leitungen) | Dockerfile, `app.ts` |

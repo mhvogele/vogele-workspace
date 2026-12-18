@@ -127,7 +127,7 @@ describe('Sicherheitsköpfe und Fehler', () => {
     const many = Array.from({ length: 25 }, (_, i) => ({ name: `x${i}.png`, mime: 'image/png', data: Buffer.from('x') }));
     const r = await a.upload(`/api/p/${p.id}/m/probe/file`, many);
     expect(r.status).toBe(413);
-    expect(r.json.error).toBe('Zu viele Dateien auf einmal.');
+    expect(r.json.error).toBe('Zu viele Dateien auf einmal (höchstens 10).');
   });
 
   it('Y-02: Rahmen, Referrer, CSP und HSTS bei HTTPS', async () => {

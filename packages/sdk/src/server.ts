@@ -115,7 +115,11 @@ export interface ModuleRouter {
   put<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: RouteOptions<S>, h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
   patch<S extends z.ZodTypeAny | undefined = undefined>(path: string, opts: RouteOptions<S>, h: Handler<S extends z.ZodTypeAny ? z.infer<S> : any>): void;
   /** Datei-Upload (multipart/form-data). Größenlimit kommt aus der Kern-Konfiguration. */
-  upload(path: string, opts: { level: Level; accept?: string[] }, h: UploadHandler): void;
+  /**
+   * Datei-Upload. `maxFileMb` (Standard: Server-Grenze) und `maxFiles` (Standard 10) werden schon beim
+   * Empfang geprüft, ebenso der Dateityp: zu große oder falsche Dateien landen nie ganz im Speicher.
+   */
+  upload(path: string, opts: { level: Level; accept?: string[]; maxFileMb?: number; maxFiles?: number }, h: UploadHandler): void;
 }
 
 export interface PublicRouter {

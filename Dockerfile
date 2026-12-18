@@ -15,6 +15,8 @@ RUN npm run build
 
 FROM node:22-alpine AS run
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data NODE_NO_WARNINGS=1
+# Speichergrenze für Node: etwa drei Viertel des Container-Speichers (bei 1 GB: 768). Beim Start überschreibbar.
+ENV NODE_OPTIONS=--max-old-space-size=768
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY scripts ./scripts

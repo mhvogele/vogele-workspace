@@ -178,7 +178,7 @@ export default defineServerModule({
     });
 
     /** Bild hochladen (JPG, PNG, WebP; empfohlen max. 1600 px breit) */
-    r.upload('/decks/:id/images', { level: 'manage', accept: IMAGE_TYPES }, (req, files) => {
+    r.upload('/decks/:id/images', { level: 'manage', accept: IMAGE_TYPES, maxFileMb: 8, maxFiles: 20 }, (req, files) => {
       const d = load(req.projectId, req.params.id, req.principal);
       if (!files.length) throw badRequest('Bitte ein Bild auswählen.');
       const out = [];

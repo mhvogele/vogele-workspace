@@ -66,30 +66,64 @@ function mountProtected(app: FastifyInstance, core: Core, m: LoadedModule) {
 
   const router: ModuleRouter = {
     get: add('GET'), delete: add('DELETE'), post: add('POST') as any, put: add('PUT') as any, patch: add('PATCH') as any,
-    upload(path: string, opts: { level: Level; accept?: string[] }, h: UploadHandler) {
+    upload(path: string, opts: { level: Level; accept?: string[]; maxFileMb?: number; maxFiles?: number }, h: UploadHandler) {
       app.post(base + path, async (req, reply) => {
         const mr = guard(req, opts.level);
         if (!req.isMultipart()) throw new HttpError(400, 'Bitte als Datei-Upload senden.');
         const files: UploadedFile[] = [];
         const fields: Record<string, string> = {};
-        for await (const part of req.parts()) {
-          if (part.type === 'file') {
-            const data = await part.toBuffer();
-            if (opts.accept?.length && !opts.accept.some((a) => matchMime(a, part.mimetype))) {
-              throw new HttpError(415, `Dateityp ${part.mimetype} ist hier nicht erlaubt.`);
+        const maxMb = Math.min(opts.maxFileMb ?? core.config.maxUploadMb, core.config.maxUploadMb);
+        const maxFiles = opts.maxFiles ?? 10;
+        // Gesamtgrenze je Anfrage: nie mehr als die Server-Grenze plus etwas Luft im Speicher
+        const maxTotal = Math.max(maxMb, core.config.maxUploadMb) * 1024 * 1024 * 1.2;
+        let total = 0;
+        if (uploadBytesInFlight > MAX_UPLOAD_BYTES_IN_FLIGHT) throw new HttpError(503, 'Gerade laufen viele Uploads gleichzeitig. Bitte gleich noch einmal versuchen.', 'busy');
+        try {
+          for await (const part of req.parts({ limits: { fileSize: maxMb * 1024 * 1024, files: maxFiles, fields: 30, fieldSize: 100_000 } })) {
+            if (part.type === 'file') {
+              // Typ vor dem Einlesen prüfen
+              if (opts.accept?.length && !opts.accept.some((a) => matchMime(a, part.mimetype))) {
+                part.file.resume();
+                throw new HttpError(415, `Dateityp ${part.mimetype} ist hier nicht erlaubt.`);
+              }
+              let data: Buffer;
+              try {
+                data = await part.toBuffer();
+              } catch (e) {
+                if ((e as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw new HttpError(413, `${part.filename} ist zu groß (höchstens ${maxMb} MB).`, 'too_large');
+                throw e;
+              }
+              total += data.length;
+              uploadBytesInFlight += data.length;
+              if (total > maxTotal) throw new HttpError(413, `Zu viele Daten auf einmal (höchstens ${core.config.maxUploadMb} MB je Upload).`, 'too_large');
+              files.push({ field: part.fieldname, name: part.filename, mime: part.mimetype, data });
+            } else {
+              fields[part.fieldname] = String(part.value ?? '');
             }
-            files.push({ field: part.fieldname, name: part.filename, mime: part.mimetype, data });
-          } else {
-            fields[part.fieldname] = String(part.value ?? '');
           }
+        } catch (e) {
+          const code = (e as { code?: string }).code;
+          if (code === 'FST_FILES_LIMIT') throw new HttpError(413, `Zu viele Dateien auf einmal (höchstens ${maxFiles}).`, 'too_large');
+          if (code === 'FST_REQ_FILE_TOO_LARGE') throw new HttpError(413, `Eine Datei ist zu groß (höchstens ${maxMb} MB).`, 'too_large');
+          if (code === 'FST_PARTS_LIMIT' || code === 'FST_FIELDS_LIMIT') throw new HttpError(413, 'Zu viele Angaben im Upload.', 'too_large');
+          uploadBytesInFlight -= total;
+          throw e;
         }
         mr.body = fields;
-        return sendResult(core, reply, await h(mr as ModuleRequest<Record<string, string>>, files));
+        try {
+          return sendResult(core, reply, await h(mr as ModuleRequest<Record<string, string>>, files));
+        } finally {
+          uploadBytesInFlight -= total;
+        }
       });
     }
   };
   m.def.routes?.(router, m.ctx);
 }
+
+/** Wie viele hochgeladene Bytes gleichzeitig im Speicher liegen dürfen (alle Anfragen zusammen) */
+export const MAX_UPLOAD_BYTES_IN_FLIGHT = 300 * 1024 * 1024;
+let uploadBytesInFlight = 0;
 
 /** Höchstzahl öffentlicher POST-Anfragen je IP und Route in 10 Minuten. */
 export const PUBLIC_POST_LIMIT = 30;

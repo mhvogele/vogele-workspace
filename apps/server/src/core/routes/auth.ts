@@ -27,7 +27,7 @@ export function authRoutes(app: FastifyInstance, core: Core) {
   });
 
   app.post('/api/login', async (req, reply) => {
-    const body = parse(z.object({ email: z.string().trim().toLowerCase(), password: z.string() }), req.body);
+    const body = parse(z.object({ email: z.string().trim().toLowerCase().max(254, 'E-Mail oder Passwort stimmt nicht.'), password: z.string().max(500, 'E-Mail oder Passwort stimmt nicht.') }), req.body);
     const key = `${clientIp(req)}|${body.email}`;
     if (limiter.blocked(key) || ipLimiter.blocked(clientIp(req))) throw new HttpError(429, 'Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.', 'rate');
     const u = get<UserRow>(core.db, 'SELECT * FROM users WHERE email = ?', body.email);
@@ -105,7 +105,7 @@ export function authRoutes(app: FastifyInstance, core: Core) {
     const key = `${clientIp(req)}|guest|${hashToken(token).slice(0, 16)}`;
     if (limiter.blocked(key)) throw new HttpError(429, 'Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.', 'rate');
     const g = guestByToken(core, token);
-    const body = parse(z.object({ password: z.string().optional(), name: z.string().trim().max(120).optional() }), req.body ?? {});
+    const body = parse(z.object({ password: z.string().max(500).optional(), name: z.string().trim().max(120).optional() }), req.body ?? {});
     if (g.password_hash && !verifyPassword(body.password ?? '', g.password_hash)) {
       limiter.fail(key);
       throw new HttpError(401, 'Das Passwort stimmt nicht.', 'login_failed');

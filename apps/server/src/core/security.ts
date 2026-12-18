@@ -68,18 +68,43 @@ export function decryptSecret(box: string, appSecret: string): string {
  */
 export class RateLimiter {
   private hits = new Map<string, number[]>();
-  constructor(private max: number, private windowMs: number) {}
+  private lastSweep = 0;
+  /**
+   * @param max Fehlversuche je Schlüssel im Zeitfenster
+   * @param windowMs Zeitfenster
+   * @param maxKeys Obergrenze gemerkter Schlüssel (schützt den Speicher bei vielen erfundenen Schlüsseln)
+   */
+  constructor(private max: number, private windowMs: number, private maxKeys = 20_000) {}
+  /** Lange Schlüssel (z. B. erfundene E-Mails) nur als Prüfsumme merken */
+  private k(key: string) {
+    return key.length > 200 ? createHash('sha256').update(key).digest('base64url') : key;
+  }
+  /** Nur lesen: legt nie einen Eintrag an. */
   blocked(key: string, now = Date.now()): boolean {
-    const list = (this.hits.get(key) ?? []).filter((t) => now - t < this.windowMs);
-    this.hits.set(key, list);
-    return list.length >= this.max;
+    const list = this.hits.get(this.k(key));
+    if (!list) return false;
+    return list.filter((t) => now - t < this.windowMs).length >= this.max;
   }
   fail(key: string, now = Date.now()) {
-    const list = this.hits.get(key) ?? [];
+    this.sweep(now);
+    const k = this.k(key);
+    const list = (this.hits.get(k) ?? []).filter((t) => now - t < this.windowMs);
     list.push(now);
-    this.hits.set(key, list);
+    this.hits.delete(k); // neu einfügen, damit die Reihenfolge „zuletzt benutzt“ entspricht
+    this.hits.set(k, list.slice(-this.max));
+    while (this.hits.size > this.maxKeys) this.hits.delete(this.hits.keys().next().value!);
   }
   reset(key: string) {
-    this.hits.delete(key);
+    this.hits.delete(this.k(key));
+  }
+  /** Abgelaufene Schlüssel löschen (höchstens einmal pro Minute) */
+  sweep(now = Date.now(), force = false) {
+    if (!force && now - this.lastSweep < Math.min(60_000, this.windowMs)) return;
+    this.lastSweep = now;
+    for (const [k, list] of this.hits) if (!list.some((t) => now - t < this.windowMs)) this.hits.delete(k);
+  }
+  /** Für Tests und Überwachung */
+  get size() {
+    return this.hits.size;
   }
 }

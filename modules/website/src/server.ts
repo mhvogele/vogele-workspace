@@ -291,7 +291,7 @@ export default defineServerModule({
 
     // ---- Anhänge ---------------------------------------------------------------------
 
-    r.upload('/blocks/:id/files', { level: 'edit', accept: ATTACH_ACCEPT }, (req, files) => {
+    r.upload('/blocks/:id/files', { level: 'edit', accept: ATTACH_ACCEPT, maxFileMb: MAX_ATTACHMENT_MB, maxFiles: 10 }, (req, files) => {
       const b = loadBlock(req.projectId, req.params.id);
       if (!files.length) throw badRequest('Bitte eine Datei auswählen.');
       const count = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_website_files WHERE block_id = ?', b.id)!.n;
@@ -334,7 +334,7 @@ export default defineServerModule({
     });
 
     /** Hintergrundbild für die Sitemap (nur VOGELE) */
-    r.upload('/backgrounds', { level: 'manage', accept: BG_ACCEPT }, (req, files) => {
+    r.upload('/backgrounds', { level: 'manage', accept: BG_ACCEPT, maxFileMb: 15, maxFiles: 1 }, (req, files) => {
       const f = files[0];
       if (!f || files.length !== 1) throw badRequest('Bitte genau ein Bild hochladen.');
       if (f.data.length > 15 * 1024 * 1024) throw new HttpError(413, 'Das Bild ist zu groß (höchstens 15 MB).', 'too_large');
@@ -351,7 +351,29 @@ export default defineServerModule({
 
     // ---- Export -------------------------------------------------------------------------
 
+    // Gleiche Exporte (gleicher Stand, Format, Name) werden wiederverwendet, statt sie neu zu bauen.
+    // Das schützt den Speicher, wenn jemand viele Exporte gleichzeitig anstößt.
+    const exportCache = new Map<string, ReturnType<typeof raw>>();
+    const exportHits = new Map<string, number[]>();
     r.get('/export', { level: 'view' }, (req) => {
+      const who = `${req.principal.kind}:${req.principal.id}`;
+      const now = Date.now();
+      const recent = (exportHits.get(who) ?? []).filter((t) => now - t < 60_000);
+      if (recent.length >= 20) throw new HttpError(429, 'Zu viele Exporte in kurzer Zeit. Bitte eine Minute warten.', 'rate');
+      recent.push(now); exportHits.set(who, recent);
+      if (exportHits.size > 5000) exportHits.clear();
+      s.ensure(req.projectId);
+      const cacheKey = `${req.projectId}|${s.meta(req.projectId)!.updated_at}|${req.query.format ?? 'md'}|${req.query.name ?? ''}`;
+      const cached = exportCache.get(cacheKey);
+      if (cached) return cached;
+      const built = buildExport(req);
+      // Als Buffer merken: alle Anfragen senden dieselben Bytes, ohne je eine eigene Kopie
+      const result = { ...built, body: typeof built.body === 'string' ? Buffer.from(built.body, 'utf8') : built.body };
+      exportCache.set(cacheKey, result);
+      while (exportCache.size > 6) exportCache.delete(exportCache.keys().next().value!);
+      return result;
+    });
+    const buildExport = (req: { projectId: string; query: Record<string, string | undefined> }): ReturnType<typeof raw> => {
       const format = req.query.format ?? 'md';
       const data = site(req.projectId);
       const ordered = treeOrder(data.pages);
@@ -378,7 +400,7 @@ h6{font-size:9pt;text-transform:uppercase;letter-spacing:.08em;margin:.6em 0 .2e
         return raw(doc, 'text/html; charset=utf-8');
       }
       throw badRequest('Unbekanntes Format.');
-    });
+    };
 
     // ---- Struktur aus einem anderen Projekt übernehmen (Blaupause) -------------------
 

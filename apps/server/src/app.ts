@@ -36,7 +36,9 @@ export interface BuildOptions {
 
 export async function buildApp(config: Config, modules: ServerModule[], opts: BuildOptions = {}): Promise<{ app: FastifyInstance; core: Core; bootstrapped: boolean }> {
   const core = new Core(config, modules, opts);
-  const app = Fastify({ logger: false, trustProxy: (addr: string, hop: number) => hop < config.trustProxyHops && isPrivateAddress(addr), bodyLimit: 2 * 1024 * 1024 });
+  const app = Fastify({ logger: false, trustProxy: (addr: string, hop: number) => hop < config.trustProxyHops && isPrivateAddress(addr), bodyLimit: 2 * 1024 * 1024,
+    // Hängende Anfragen nicht ewig offen halten (Uploads über langsame Leitungen brauchen etwas Luft)
+    requestTimeout: 300_000 });
 
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 20 } });

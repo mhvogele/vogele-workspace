@@ -24,6 +24,7 @@ Erstes Image: einmal ein Release erstellen (`npm run release -- patch`, `git pus
   - `APP_SECRET=` lange Zufallszeichenkette (`openssl rand -base64 48`), **danach nie mehr ändern**
   - `ADMIN_EMAIL=mh@vogele.io`
   - optional `ANTHROPIC_API_KEY` (alternativ später in der Verwaltung)
+  - optional `NODE_OPTIONS=--max-old-space-size=<MB>`: Speichergrenze, etwa drei Viertel des Container-Speichers (Standard im Image: 768 für 1 GB)
   - optional `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` für E-Mail-Benachrichtigungen (alternativ in der Verwaltung unter „E-Mail-Versand“)
 
 ### Proxy und Client-IP

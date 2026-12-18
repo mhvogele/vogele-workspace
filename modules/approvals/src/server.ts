@@ -190,7 +190,7 @@ export default defineServerModule({
     });
 
     /** Neue Version hochladen (Feld „file“, optional Feld „note“) */
-    r.upload('/items/:id/versions', { level: 'manage', accept: ACCEPT }, (req, files) => {
+    r.upload('/items/:id/versions', { level: 'manage', accept: ACCEPT, maxFiles: 1 }, (req, files) => {
       const it = loadItem(req.projectId, req.params.id);
       if (it.archived) throw conflict('Die Freigabe ist archiviert.');
       const file = files[0];
