@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import questionnaires from '../src/server';
+import { BUILTIN_TEMPLATES } from '../src/templates';
 import { formInput, isVisible, newQuestion, normalizeQuestions, pagesOf, toCsv, validateAnswers, withDefaults, type Question } from '../src/schema';
 import { project, testApp } from '../../../apps/server/test/helpers';
 import { enableClaude, fakeClaude } from '../../../apps/server/test/fixtures';
@@ -309,6 +310,33 @@ describe('Neue Fragetypen, Seiten und Bedingungen', () => {
     expect(head.headers['content-type']).toMatch(/image\/png/);
     expect((await anon.raw('GET', '/api/public/m/questionnaires/brand/..%2Fsrc%2Fserver.ts')).status).toBe(404);
     expect((await anon.raw('GET', '/api/public/m/questionnaires/brand/x.png')).status).toBe(404);
+  });
+
+  it('Vorlagen: mitgelieferte Kickoff-Vorlage ist gültig, eigene lassen sich speichern und löschen', async () => {
+    for (const tpl of BUILTIN_TEMPLATES) expect(formInput.safeParse(tpl.content).success).toBe(true);
+    t = await testApp([questionnaires]);
+    t.user('a@vogele.io', 'admin');
+    const a = await t.login('a@vogele.io');
+    const p1 = await project(a, ['questionnaires']);
+    const p2 = await project(a, ['questionnaires']);
+    const list = (await a.get(`${base(p1.id)}/templates`)).json;
+    const kickoff = list.find((x: any) => x.id === 'builtin-kickoff');
+    expect(kickoff.content.title).toBe('Fragebogen Website / Kickoff');
+    // Aus der Vorlage anlegen
+    const f = await a.post(`${base(p1.id)}/forms`, kickoff.content);
+    expect(f.status).toBe(200);
+    expect(f.json.questions.length).toBe(kickoff.content.questions.length);
+    // Als eigene Vorlage speichern: in einem anderen Projekt verfügbar
+    const saved = await a.post(`${base(p1.id)}/forms/${f.json.id}/as-template`, { title: 'Unser Kickoff' });
+    expect(saved.status).toBe(200);
+    const other = (await a.get(`${base(p2.id)}/templates`)).json.find((x: any) => x.title === 'Unser Kickoff');
+    expect(other).toMatchObject({ builtin: false });
+    expect(other.content.questions).toHaveLength(kickoff.content.questions.length);
+    expect((await a.del(`${base(p2.id)}/templates/builtin-kickoff`)).status).toBe(404);
+    expect((await a.del(`${base(p2.id)}/templates/${other.id}`)).status).toBe(200);
+    // Kunden sehen keine Vorlagen
+    const g = (await t.guest(a, p1.id, { questionnaires: 'comment' })).c;
+    expect((await g.get(`${base(p1.id)}/templates`)).status).toBe(403);
   });
 });
 

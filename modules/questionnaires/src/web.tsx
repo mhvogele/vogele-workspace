@@ -1,11 +1,11 @@
 /** Fragebögen – Oberfläche (Baukasten, Teilen, Auswertung, öffentliche Seite) */
-import { useState } from 'react';
+import { type DragEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { defineWebModule, type ApiClient, type ModuleViewProps, type PublicViewProps } from '@vw/sdk/web';
 import { allows, newId } from '@vw/sdk/shared';
-import { useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, Input, Modal, RichText, Select, Spinner, Tabs, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
+import { useDialog, ConflictHint, usePresence, PresenceBar, HistoryPanel, Badge, Button, Card, Check, CopyField, Empty, ErrorNote, Field, Input, Modal, RichText, RichView, Select, Spinner, Tabs, TextArea, fmtDate, useAction, useLoad } from '@vw/ui';
 import { type Answer, type Condition, conditionChoices, hasOptions, isLayout, newQuestion, QUESTION_TYPES, questionCount, type Question, type QuestionType } from './schema';
-import { FillForm, type FillableForm, Paper, PrintSheet, type Submission, ThanksPaper } from './fill';
+import { FillForm, type FillableForm, Paper, PrintSheet, QuestionInput, type Submission, ThanksPaper } from './fill';
 
 interface Form {
   id: string; title: string; intro: string; thanks: string; questions: Question[]; consentText: string; askName: boolean; retentionDays: number;
@@ -50,15 +50,38 @@ function QuestionnairesView(props: ModuleViewProps) {
   );
 }
 
+interface Template { id: string; title: string; description: string; builtin: boolean; content: Partial<Form> }
+
 function CreateDialog({ api, aiEnabled, onClose, onCreate, busy }: { api: ApiClient; aiEnabled: boolean; onClose: () => void; onCreate: (d?: Partial<Form>) => void; busy: boolean }) {
+  const dialog = useDialog();
   const [briefing, setBriefing] = useState('');
+  const templates = useLoad(() => api.get<Template[]>('/templates'));
   const draft = useAction(async () => { const d = await api.post<Partial<Form>>('/draft', { briefing }); onCreate(d); });
+  const remove = useAction(async (t: Template) => {
+    if (!(await dialog.confirm(`Vorlage „${t.title}“ löschen? Bestehende Fragebögen bleiben erhalten.`, { danger: true }))) return;
+    await api.del(`/templates/${t.id}`); await templates.reload();
+  });
   return (
-    <Modal title="Neuer Fragebogen" onClose={onClose}>
-      <Button variant="primary" busy={busy} onClick={() => onCreate()}>Leer beginnen</Button>
+    <Modal title="Neuer Fragebogen" onClose={onClose} wide>
+      <div className="qb-templates">
+        <button type="button" className="qb-tpl" disabled={busy} onClick={() => onCreate()}>
+          <b>Leer beginnen</b><span className="small muted">Eigene Fragen zusammenstellen</span>
+        </button>
+        {(templates.data ?? []).map((t) => (
+          <div key={t.id} className="qb-tpl-wrap">
+            <button type="button" className="qb-tpl" disabled={busy} onClick={() => onCreate({ ...t.content })}>
+              <b>{t.title}</b>
+              <span className="small muted">{t.description || `${questionCount(t.content.questions ?? [])} Fragen`}</span>
+              <span className="small">{t.builtin ? 'VOGELE-Vorlage' : 'Eigene Vorlage'} · {questionCount(t.content.questions ?? [])} Fragen</span>
+            </button>
+            {!t.builtin && <button type="button" className="qb-tpl-del" aria-label={`Vorlage ${t.title} löschen`} title="Vorlage löschen" onClick={() => remove.run(t)}>✕</button>}
+          </div>
+        ))}
+      </div>
+      <ErrorNote error={templates.error || remove.error} />
       {aiEnabled && (
         <>
-          <p className="label" style={{ marginTop: 8 }}>oder mit Claude</p>
+          <p className="label" style={{ marginTop: 16 }}>oder mit Claude</p>
           <Field label="Worum geht es?" hint="Claude schlägt Titel, Einleitung und Fragen vor. Sie können alles danach ändern.">
             <TextArea value={briefing} onChange={(e) => setBriefing(e.target.value)} placeholder="z. B. Briefing-Fragebogen für einen Website-Relaunch eines Maschinenbauers: Ziele, Zielgruppen, Inhalte, Wettbewerber, Budget, Zeitplan" />
           </Field>
@@ -86,16 +109,27 @@ function FormAdmin({ form, api, navigate, toast, onChange, presence }: ModuleVie
   );
 }
 
-/** Gruppen für „Hinzufügen“ */
+/** Elemente der Leiste, gruppiert, mit kleinem Symbol */
 const ADD_GROUPS: [string, QuestionType[]][] = [
   ['Gliederung', ['page', 'heading']],
   ['Text', ['text', 'textarea', 'number', 'email', 'date']],
   ['Auswahl', ['yesno', 'single', 'dropdown', 'multi', 'ranking']],
   ['Bewertung', ['scale', 'nps', 'matrix']]
 ];
+const ICONS: Record<QuestionType, string> = {
+  page: '▭', heading: 'H', text: 'Aa', textarea: '¶', number: '#', email: '@', date: '31',
+  yesno: 'J/N', single: '◉', dropdown: '▾', multi: '☑', ranking: '↕', scale: '1–5', nps: '0–10', matrix: '▦'
+};
 const lines = (s: string) => s.split('\n');
 const tidy = (xs: string[]) => xs.map((o) => o.trim()).filter(Boolean);
+type Drag = { kind: 'new'; type: QuestionType } | { kind: 'move'; id: string };
+type SideTab = 'elemente' | 'element' | 'fragebogen';
 
+/**
+ * Baukasten im Stil von Elementor: in der Mitte das Blatt, wie es der Kunde sieht,
+ * rechts die Leiste mit Elementen (ziehen oder anklicken), Einstellungen des gewählten
+ * Elements und des Fragebogens. Elemente lassen sich auf dem Blatt verschieben.
+ */
 function Builder({ form, api, presence, toast, onSaved, onReset, onDeleted }: { form: Form; api: ApiClient; presence: ModuleViewProps['presence']; toast: (m: string) => void; onSaved: () => void | Promise<void>; onReset: () => Promise<void>; onDeleted: () => void }) {
   const dialog = useDialog();
   const pick = (x: Form) => ({ title: x.title, intro: x.intro, thanks: x.thanks, questions: x.questions, consentText: x.consentText, askName: x.askName, retentionDays: x.retentionDays });
@@ -103,79 +137,212 @@ function Builder({ form, api, presence, toast, onSaved, onReset, onDeleted }: { 
   const [history, setHistory] = useState(false);
   const [preview, setPreview] = useState(false);
   const [print, setPrint] = useState(false);
+  const [sel, setSel] = useState<string | null>(null);
+  const [side, setSide] = useState<SideTab>('elemente');
+  const [drop, setDrop] = useState<number | null>(null);
+  const drag = useRef<Drag | null>(null);
   const dirtyQ = JSON.stringify(f) !== JSON.stringify(pick(form));
   const viewers = usePresence(presence, `form:${form.id}`, dirtyQ);
-  const setQ = (i: number, q: Partial<Question>) => setF((cur) => ({ ...cur, questions: cur.questions.map((x, j) => (j === i ? { ...x, ...q } : x)) }));
-  const move = (i: number, d: number) => { const qs = [...f.questions]; const [q] = qs.splice(i, 1); qs.splice(i + d, 0, q); setF({ ...f, questions: qs }); };
-  const remove = (i: number) => {
-    const gone = f.questions[i].id;
-    // Bedingungen, die auf die entfernte Frage zeigen, mit entfernen
-    setF({ ...f, questions: f.questions.filter((_, j) => j !== i).map((q) => (q.showIf?.questionId === gone ? { ...q, showIf: null } : q)) });
+  const qs = f.questions;
+  const selIdx = qs.findIndex((q) => q.id === sel);
+  const selected = selIdx >= 0 ? qs[selIdx] : null;
+
+  const setQ = (id: string, patch: Partial<Question>) => setF((cur) => ({ ...cur, questions: cur.questions.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  const insert = (type: QuestionType, at: number) => {
+    const q = newQuestion(newId().slice(0, 12), type);
+    setF((cur) => { const list = [...cur.questions]; list.splice(at, 0, q); return { ...cur, questions: list }; });
+    setSel(q.id); setSide('element');
+    setTimeout(() => document.getElementById(`qb-${q.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
   };
-  const add = (type: QuestionType) => {
-    setF({ ...f, questions: [...f.questions, newQuestion(newId().slice(0, 12), type)] });
-    setTimeout(() => document.querySelector('.qb-q:last-of-type')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  const moveTo = (id: string, at: number) => setF((cur) => {
+    const from = cur.questions.findIndex((q) => q.id === id);
+    if (from < 0) return cur;
+    const list = [...cur.questions]; const [q] = list.splice(from, 1);
+    list.splice(at > from ? at - 1 : at, 0, q);
+    return { ...cur, questions: list };
+  });
+  const step = (id: string, d: number) => { const i = qs.findIndex((q) => q.id === id); const to = i + d; if (to < 0 || to >= qs.length) return; moveTo(id, d > 0 ? to + 1 : to); };
+  const duplicate = (id: string) => {
+    const i = qs.findIndex((q) => q.id === id);
+    const copy = { ...qs[i], id: newId().slice(0, 12), label: qs[i].label ? `${qs[i].label} (Kopie)` : '' };
+    setF((cur) => { const list = [...cur.questions]; list.splice(i + 1, 0, copy); return { ...cur, questions: list }; });
+    setSel(copy.id);
   };
-  const changeType = (i: number, type: QuestionType) => {
-    const q = f.questions[i]; const fresh = newQuestion(q.id, type);
-    setQ(i, { type, options: q.options.length ? q.options : fresh.options, rows: q.rows.length ? q.rows : fresh.rows, min: fresh.min, max: fresh.max, minLabel: q.minLabel || fresh.minLabel, maxLabel: q.maxLabel || fresh.maxLabel });
+  const remove = (id: string) => {
+    // Bedingungen, die auf das entfernte Element zeigen, mit entfernen
+    setF((cur) => ({ ...cur, questions: cur.questions.filter((q) => q.id !== id).map((q) => (q.showIf?.questionId === id ? { ...q, showIf: null } : q)) }));
+    if (sel === id) { setSel(null); setSide('elemente'); }
   };
+  const changeType = (q: Question, type: QuestionType) => {
+    const fresh = newQuestion(q.id, type);
+    setQ(q.id, { type, options: q.options.length ? q.options : fresh.options, rows: q.rows.length ? q.rows : fresh.rows, min: fresh.min, max: fresh.max, minLabel: q.minLabel || fresh.minLabel, maxLabel: q.maxLabel || fresh.maxLabel });
+  };
+
+  // Ziehen und Ablegen
+  const onDragOverEl = (e: DragEvent<HTMLDivElement>, i: number) => {
+    if (!drag.current) return;
+    e.preventDefault(); e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    setDrop(e.clientY > r.top + r.height / 2 ? i + 1 : i);
+  };
+  const onDropAt = (e: DragEvent) => {
+    e.preventDefault();
+    const d = drag.current; const at = drop ?? qs.length;
+    drag.current = null; setDrop(null);
+    if (!d) return;
+    if (d.kind === 'new') insert(d.type, at); else moveTo(d.id, at);
+  };
+  const endDrag = () => { drag.current = null; setDrop(null); };
+
   const clean = () => ({ ...f, questions: f.questions.map((q) => ({ ...q, options: tidy(q.options), rows: tidy(q.rows) })) });
   const save = useAction(async () => { await api.put(`/forms/${form.id}`, { ...clean(), baseUpdatedAt: form.updatedAt }); toast('Gespeichert'); onSaved(); });
   const del = useAction(async () => { if (!(await dialog.confirm('Fragebogen mit allen Antworten löschen?', { danger: true }))) return; await api.del(`/forms/${form.id}`); onDeleted(); });
+  const asTemplate = useAction(async () => {
+    const title = await dialog.prompt('Name der Vorlage', { initial: f.title, ok: 'Als Vorlage speichern' });
+    if (!title) return;
+    if (dirtyQ) await api.put(`/forms/${form.id}`, { ...clean(), baseUpdatedAt: form.updatedAt });
+    await api.post(`/forms/${form.id}/as-template`, { title });
+    toast('Als Vorlage gespeichert – sie steht bei „Neuer Fragebogen“ zur Auswahl'); if (dirtyQ) onSaved();
+  });
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); void save.run(); } };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [save]);
+
   let num = 0;
+  const Line = ({ at }: { at: number }) => (drop === at ? <div className="qb-drop" aria-hidden="true" /> : null);
+
   return (
-    <div className="stack">
-      <PresenceBar viewers={viewers} />
-      <div className="row">
-        <Button onClick={() => setPreview(true)}>Vorschau</Button>
-        <Button variant="ghost" onClick={() => setPrint(true)}>Drucken / PDF</Button>
-        <span className="small muted">zeigt den aktuellen Stand im VOGELE-Briefbogen, auch ungespeichert</span>
+    <div className="qb full-bleed">
+      <div className="qb-top">
+        <div className="row">
+          <Button variant="primary" busy={save.busy} onClick={() => save.run()}>Speichern</Button>
+          {dirtyQ ? <span className="small muted">Ungespeicherte Änderungen</span> : <span className="small muted">Alles gespeichert</span>}
+          <PresenceBar viewers={viewers} />
+        </div>
+        <div className="row">
+          <Button variant="ghost" onClick={() => setPreview(true)}>Vorschau</Button>
+          <Button variant="ghost" onClick={() => setPrint(true)}>Drucken / PDF</Button>
+          <Button variant="ghost" onClick={() => setHistory(true)}>Verlauf</Button>
+        </div>
       </div>
-      <Card>
-        <div className="stack">
-          <Field label="Titel"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
-          <div className="field"><span className="label">Einleitung</span><RichText value={f.intro} onChange={(intro) => setF((cur) => ({ ...cur, intro }))} label="Einleitung" minHeight={90} placeholder="Worum geht es, wie lange dauert es, was passiert mit den Antworten?" /></div>
-        </div>
-      </Card>
-      {f.questions.map((q, i) => {
-        const n = isLayout(q.type) ? null : ++num;
-        return (
-          <Card key={q.id} className={`qb-q${q.type === 'page' ? ' qb-page' : ''}`} title={
-            <span className="row" style={{ gap: 10 }}>
-              <span className="label">{q.type === 'page' ? 'Neue Seite' : n ? `Frage ${n}` : 'Abschnitt'}</span>
-              <Select value={q.type} onChange={(e) => changeType(i, e.target.value as QuestionType)} aria-label="Art der Frage" style={{ width: 'auto' }}>
-                {(Object.keys(QUESTION_TYPES) as QuestionType[]).map((t) => <option key={t} value={t}>{QUESTION_TYPES[t]}</option>)}
-              </Select>
-            </span>
-          } actions={<>
-            <Button variant="ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label="nach oben">↑</Button>
-            <Button variant="ghost" disabled={i === f.questions.length - 1} onClick={() => move(i, 1)} aria-label="nach unten">↓</Button>
-            <Button variant="ghost" onClick={() => remove(i)}>Entfernen</Button>
-          </>}>
-            <QuestionEditor q={q} before={f.questions.slice(0, i)} onChange={(x) => setQ(i, x)} />
-          </Card>
-        );
-      })}
-      <Card title="Hinzufügen">
-        <div className="qb-add">
-          {ADD_GROUPS.map(([g, types]) => (
-            <div key={g}><span className="label">{g}</span><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{types.map((t) => <Button key={t} variant="ghost" onClick={() => add(t)}>+ {QUESTION_TYPES[t]}</Button>)}</div></div>
-          ))}
-        </div>
-      </Card>
-      <Card title="Abschluss und Datenschutz">
-        <div className="stack">
-          <Field label="Dankeschön-Text"><Input value={f.thanks} onChange={(e) => setF({ ...f, thanks: e.target.value })} /></Field>
-          <Check checked={f.askName} onChange={(v) => setF({ ...f, askName: v })}>Name der antwortenden Person abfragen</Check>
-          <Field label="Einwilligungstext" hint="Muss vor dem Absenden bestätigt werden. Leer lassen, wenn keine personenbezogenen Daten abgefragt werden."><TextArea value={f.consentText} onChange={(e) => setF({ ...f, consentText: e.target.value })} /></Field>
-          <Field label="Antworten automatisch löschen nach (Tagen)" hint="0 = nie. Empfehlung: so kurz wie für das Projekt nötig.">
-            <Input type="number" min={0} max={3650} value={f.retentionDays} onChange={(e) => setF({ ...f, retentionDays: Number(e.target.value) })} style={{ width: 140 }} />
-          </Field>
-        </div>
-      </Card>
-      <ErrorNote error={save.error || del.error} />
+      <ErrorNote error={save.error || del.error || asTemplate.error} />
       <ConflictHint error={save.error} onReload={onReset} />
+
+      <div className="qb-layout">
+        {/* Blatt */}
+        <div className="qb-canvas" onDragOver={(e) => { if (drag.current) { e.preventDefault(); if (e.target === e.currentTarget) setDrop(qs.length); } }} onDrop={onDropAt}
+          onClick={(e) => { if (e.target === e.currentTarget) { setSel(null); setSide('elemente'); } }}>
+          <div className="qf-paper qb-paper">
+            <img className="qf-head" src="/api/public/m/questionnaires/brand/kopf.png" alt="" />
+            <div className="qf-body" onDragOver={(e) => { if (drag.current && e.target === e.currentTarget) { e.preventDefault(); setDrop(qs.length); } }}>
+              <div className={`qb-el qb-meta${side === 'fragebogen' && !sel ? ' on' : ''}`} onClick={() => { setSel(null); setSide('fragebogen'); }}>
+                <h1>{f.title || 'Ohne Titel'}</h1>
+                {f.intro ? <RichView html={f.intro} className="qf-intro" /> : <p className="qf-q-help">Einleitung hinzufügen …</p>}
+              </div>
+              {qs.length === 0 && drop === null && (
+                <div className="qb-empty">Elemente aus der Leiste rechts hierher ziehen oder anklicken.</div>
+              )}
+              {qs.map((q, i) => {
+                const n = isLayout(q.type) ? null : ++num;
+                const cond = q.showIf ? qs.find((x) => x.id === q.showIf!.questionId) : null;
+                return (
+                  <div key={q.id}>
+                    <Line at={i} />
+                    <div id={`qb-${q.id}`} className={`qb-el${sel === q.id ? ' on' : ''}${q.type === 'page' ? ' qb-el-page' : ''}`} draggable
+                      onDragStart={(e) => { drag.current = { kind: 'move', id: q.id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', q.id); }}
+                      onDragEnd={endDrag} onDragOver={(e) => onDragOverEl(e, i)} onDrop={onDropAt}
+                      onClick={() => { setSel(q.id); setSide('element'); }}>
+                      <div className="qb-el-bar" onClick={(e) => e.stopPropagation()}>
+                        <span className="qb-grip" title="Ziehen zum Verschieben">⠿ {QUESTION_TYPES[q.type]}</span>
+                        <button type="button" aria-label="nach oben" disabled={i === 0} onClick={() => step(q.id, -1)}>↑</button>
+                        <button type="button" aria-label="nach unten" disabled={i === qs.length - 1} onClick={() => step(q.id, 1)}>↓</button>
+                        <button type="button" aria-label="Duplizieren" title="Duplizieren" onClick={() => duplicate(q.id)}>⧉</button>
+                        <button type="button" aria-label="Entfernen" title="Entfernen" onClick={() => remove(q.id)}>✕</button>
+                      </div>
+                      {cond && <div className="qb-cond-tag">nur wenn „{cond.label}“ = {q.showIf!.anyOf.join(' oder ')}</div>}
+                      {q.type === 'page' ? (
+                        <div className="qb-pagebreak"><span>Neue Seite</span>{q.label && <h2>{q.label}</h2>}{q.help && <p className="qf-q-help">{q.help}</p>}</div>
+                      ) : q.type === 'heading' ? (
+                        <div className="qf-section">{q.label && <h2>{q.label}</h2>}{q.help && <p className="qf-q-help">{q.help}</p>}</div>
+                      ) : (
+                        <div className="qf-q">
+                          <div className="qf-q-label"><span className="qf-no">{n}</span>{q.label || <span className="muted">Frage ohne Text</span>}{q.required && <span className="qf-req"> *</span>}</div>
+                          {q.help && <p className="qf-q-help">{q.help}</p>}
+                          <div className="qb-mock" inert><QuestionInput q={q} value={undefined} onChange={() => undefined} /></div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              <Line at={qs.length} />
+              <div className="qb-end" onDragOver={(e) => { if (drag.current) { e.preventDefault(); setDrop(qs.length); } }} onDrop={onDropAt} />
+            </div>
+            <img className="qf-foot" src="/api/public/m/questionnaires/brand/fuss.png" alt="" />
+          </div>
+        </div>
+
+        {/* Leiste rechts */}
+        <aside className="qb-side">
+          <div className="qb-side-tabs" role="tablist">
+            {([['elemente', 'Elemente'], ['element', 'Element'], ['fragebogen', 'Fragebogen']] as [SideTab, string][]).map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={side === id} className={side === id ? 'on' : ''} disabled={id === 'element' && !selected} onClick={() => setSide(id)}>{label}</button>
+            ))}
+          </div>
+          <div className="qb-side-body">
+            {side === 'elemente' && (
+              <>
+                <p className="small muted">Auf das Blatt ziehen oder anklicken (wird {selected ? 'nach dem gewählten Element' : 'am Ende'} eingefügt).</p>
+                {ADD_GROUPS.map(([g, types]) => (
+                  <div key={g} className="qb-group">
+                    <div className="label">{g}</div>
+                    <div className="qb-tiles">
+                      {types.map((t) => (
+                        <button key={t} type="button" className="qb-tile" draggable
+                          onDragStart={(e) => { drag.current = { kind: 'new', type: t }; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', t); }}
+                          onDragEnd={endDrag}
+                          onClick={() => insert(t, selIdx >= 0 ? selIdx + 1 : qs.length)}>
+                          <span className="qb-ico" aria-hidden="true">{ICONS[t]}</span>{QUESTION_TYPES[t]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+            {side === 'element' && selected && (
+              <div className="stack">
+                <Field label="Art"><Select value={selected.type} onChange={(e) => changeType(selected, e.target.value as QuestionType)}>
+                  {(Object.keys(QUESTION_TYPES) as QuestionType[]).map((t) => <option key={t} value={t}>{QUESTION_TYPES[t]}</option>)}
+                </Select></Field>
+                <QuestionEditor key={selected.id} q={selected} before={qs.slice(0, selIdx)} onChange={(x) => setQ(selected.id, x)} />
+                <div className="row">
+                  <Button variant="ghost" onClick={() => duplicate(selected.id)}>Duplizieren</Button>
+                  <Button variant="ghost" onClick={() => remove(selected.id)}>Entfernen</Button>
+                </div>
+              </div>
+            )}
+            {side === 'fragebogen' && (
+              <div className="stack">
+                <Field label="Titel"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
+                <div className="field"><span className="label">Einleitung</span><RichText value={f.intro} onChange={(intro) => setF((cur) => ({ ...cur, intro }))} label="Einleitung" minHeight={110} placeholder="Worum geht es, wie lange dauert es, was passiert mit den Antworten?" /></div>
+                <Field label="Dankeschön-Text"><Input value={f.thanks} onChange={(e) => setF({ ...f, thanks: e.target.value })} /></Field>
+                <Check checked={f.askName} onChange={(v) => setF({ ...f, askName: v })}>Name der antwortenden Person abfragen</Check>
+                <Field label="Einwilligungstext" hint="Muss vor dem Absenden bestätigt werden. Leer lassen, wenn keine personenbezogenen Daten abgefragt werden."><TextArea value={f.consentText} onChange={(e) => setF({ ...f, consentText: e.target.value })} /></Field>
+                <Field label="Antworten automatisch löschen nach (Tagen)" hint="0 = nie. Empfehlung: so kurz wie für das Projekt nötig.">
+                  <Input type="number" min={0} max={3650} value={f.retentionDays} onChange={(e) => setF({ ...f, retentionDays: Number(e.target.value) })} style={{ width: 140 }} />
+                </Field>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
+                  <Button busy={asTemplate.busy} onClick={() => asTemplate.run()}>Als Vorlage speichern</Button>
+                  <Button variant="danger" busy={del.busy} onClick={() => del.run()}>Fragebogen löschen</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+
       {history && (
         <HistoryPanel<{ title: string; questions: Question[] }>
           load={() => api.get(`/forms/${form.id}/history`)}
@@ -185,7 +352,6 @@ function Builder({ form, api, presence, toast, onSaved, onReset, onDeleted }: { 
           onRestore={async (rid) => { await api.post(`/forms/${form.id}/restore/${rid}`, { baseUpdatedAt: form.updatedAt }); toast('Fassung wiederhergestellt'); await onReset(); }}
           onClose={() => setHistory(false)} />
       )}
-      <div className="row-between qb-savebar"><div className="row"><Button variant="primary" busy={save.busy} onClick={() => save.run()}>Speichern</Button>{dirtyQ && <span className="small muted">Ungespeicherte Änderungen</span>}<Button variant="ghost" onClick={() => setHistory(true)}>Verlauf</Button></div><Button variant="danger" busy={del.busy} onClick={() => del.run()}>Fragebogen löschen</Button></div>
       {preview && <PreviewLayer form={clean()} askName={f.askName} onClose={() => setPreview(false)} />}
       {print && <PrintSheet form={clean()} onClose={() => setPrint(false)} />}
     </div>
@@ -217,7 +383,7 @@ function QuestionEditor({ q, before, onChange }: { q: Question; before: Question
       <Field label={labelText}><Input value={q.label} onChange={(e) => onChange({ label: e.target.value })} /></Field>
       <Field label={isLayout(q.type) ? 'Text darunter (optional)' : 'Hinweis (optional)'}><Input value={q.help} onChange={(e) => onChange({ help: e.target.value })} /></Field>
       {q.type === 'matrix' ? (
-        <div className="grid">
+        <div className="stack">
           <Field label="Zeilen (Aussagen)" hint="Eine pro Zeile."><TextArea value={q.rows.join('\n')} onChange={(e) => onChange({ rows: lines(e.target.value) })} onBlur={() => onChange({ rows: tidy(q.rows) })} /></Field>
           <Field label="Spalten (Antworten)" hint="Eine pro Zeile, z. B. eine Skala."><TextArea value={q.options.join('\n')} onChange={(e) => onChange({ options: lines(e.target.value) })} onBlur={() => onChange({ options: tidy(q.options) })} /></Field>
         </div>
@@ -234,7 +400,7 @@ function QuestionEditor({ q, before, onChange }: { q: Question; before: Question
         </div>
       )}
       {q.type === 'nps' && (
-        <div className="grid">
+        <div className="stack">
           <Field label="Beschriftung bei 0"><Input value={q.minLabel} onChange={(e) => onChange({ minLabel: e.target.value })} /></Field>
           <Field label="Beschriftung bei 10"><Input value={q.maxLabel} onChange={(e) => onChange({ maxLabel: e.target.value })} /></Field>
         </div>

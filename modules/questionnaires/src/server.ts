@@ -14,6 +14,7 @@ import { newId, type Principal } from '@vw/sdk/shared';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanHtml, toHtml } from '@vw/sdk/html';
+import { BUILTIN_TEMPLATES } from './templates';
 import { answerText, formInput, type FormContent, isLayout, normalizeQuestions, QUESTION_TYPES, questionSchema, withDefaults, scaleRange, toCsv, validateAnswers, type Question } from './schema';
 
 interface FormRow {
@@ -53,6 +54,11 @@ export default defineServerModule({
   }, {
     id: '002-updated-by',
     sql: `ALTER TABLE m_questionnaires_forms ADD COLUMN updated_by_name TEXT`
+  }, {
+    id: '003-templates',
+    sql: `CREATE TABLE m_questionnaires_templates (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, content TEXT NOT NULL,
+      created_by_name TEXT NOT NULL, created_at TEXT NOT NULL)`
   }],
 
   routes(r, ctx) {
@@ -73,6 +79,27 @@ export default defineServerModule({
     };
 
     r.get('/types', { level: 'view' }, () => QUESTION_TYPES);
+
+    /** Vorlagen: mitgelieferte und eigene (für alle Projekte des Workspace) */
+    r.get('/templates', { level: 'manage' }, () => [
+      ...BUILTIN_TEMPLATES,
+      ...ctx.db.all<{ id: string; title: string; description: string; content: string }>('SELECT id, title, description, content FROM m_questionnaires_templates ORDER BY title')
+        .map((t) => { const c = JSON.parse(t.content) as FormContent; return { id: t.id, title: t.title, description: t.description, builtin: false, content: { ...c, questions: normalizeQuestions(c.questions) } }; })
+    ]);
+    r.post('/forms/:id/as-template', { level: 'manage', body: z.object({ title: z.string().trim().min(1).max(200), description: z.string().trim().max(500).default('') }) }, (req) => {
+      const f = load(req.projectId, req.params.id, req.principal);
+      const id = newId();
+      ctx.db.run('INSERT INTO m_questionnaires_templates (id, title, description, content, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        id, req.body.title, req.body.description, JSON.stringify(snapshot(f)), who(req.principal), new Date().toISOString());
+      ctx.audit.log(req, 'questionnaire.template_saved', { id, form: f.id });
+      return { id };
+    });
+    r.delete('/templates/:tid', { level: 'manage' }, (req) => {
+      const { changes } = ctx.db.run('DELETE FROM m_questionnaires_templates WHERE id = ?', req.params.tid);
+      if (!changes) throw notFound('Vorlage nicht gefunden (mitgelieferte Vorlagen lassen sich nicht löschen).');
+      ctx.audit.log(req, 'questionnaire.template_deleted', { id: req.params.tid });
+      return { ok: true };
+    });
 
     r.get('/forms', { level: 'view' }, (req) => {
       const rows = ctx.db.all<FormRow>(`SELECT * FROM m_questionnaires_forms WHERE project_id = ? ${isStaff(req.principal) ? '' : "AND status = 'open'"} ORDER BY updated_at DESC`, req.projectId);

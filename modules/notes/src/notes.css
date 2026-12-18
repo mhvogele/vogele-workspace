@@ -27,3 +27,26 @@
 .nt-edit { max-width: 980px; }
 .nt-del { display: flex; justify-content: flex-end; max-width: 860px; margin: 0 auto; width: 100%; }
 @media (max-width: 760px) { .nt-top { grid-template-columns: 1fr; } .nt-paper { padding: 24px; font-size: 16px; } }
+
+/* Farben (dunkles Thema: getönte Fläche + farbige Kante) und Priorität */
+.nt-c-rot { --nt-c: #e0605a; } .nt-c-orange { --nt-c: #e8964a; } .nt-c-gelb { --nt-c: #e6c84a; }
+.nt-c-gruen { --nt-c: #73cc80; } .nt-c-tuerkis { --nt-c: #1dbd8e; } .nt-c-blau { --nt-c: #3c93fa; }
+.nt-c-lila { --nt-c: #a77be0; } .nt-c-grau { --nt-c: #9b9c9b; }
+.nt-card[class*=nt-c-], .nt-compose[class*=nt-c-], .nt-paper[class*=nt-c-] {
+  background: color-mix(in srgb, var(--nt-c) 16%, var(--surface)); border-color: color-mix(in srgb, var(--nt-c) 45%, var(--line)); border-top: 4px solid var(--nt-c); }
+.nt-colors { display: flex; gap: 5px; align-items: center; }
+.nt-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); background: var(--nt-c, var(--surface)); cursor: pointer; padding: 0; }
+.nt-dot:not([class*=nt-c-]) { background: var(--surface); background-image: linear-gradient(135deg, transparent 45%, var(--mut) 45% 55%, transparent 55%); }
+.nt-dot.on { border-color: var(--on); box-shadow: 0 0 0 2px var(--room), 0 0 0 4px var(--on); }
+.nt-prio-pick { display: inline-flex; border: 1px solid var(--line); }
+.nt-prio-pick button { font: inherit; font-size: 12.5px; font-weight: 600; background: transparent; color: var(--mut); border: 0; padding: 4px 10px; cursor: pointer; }
+.nt-prio-pick button + button { border-left: 1px solid var(--line); }
+.nt-prio-pick button.on { background: var(--paper); color: var(--ink); }
+.nt-prio { font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 2px 7px; white-space: nowrap; text-transform: uppercase; }
+.nt-prio-1 { background: var(--surface2); color: var(--mut); }
+.nt-prio-2 { background: #e8964a; color: #1a1a1a; }
+.nt-prio-3 { background: #e0605a; color: #fff; }
+.nt-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.nt-chip { font: inherit; font-size: 12.5px; font-weight: 600; background: transparent; color: var(--mut); border: 1px solid var(--line); padding: 3px 10px; cursor: pointer; }
+.nt-chip.on { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+.nt-quick { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; max-width: 860px; margin: 0 auto; width: 100%; }

@@ -11,7 +11,7 @@ import { newId, type Principal } from '@vw/sdk/shared';
 import { cleanHtml, isHtml, mdToHtml, textOf } from '@vw/sdk/html';
 
 interface NoteRow {
-  id: string; project_id: string; title: string; body: string; format: string; pinned: number; internal: number;
+  id: string; project_id: string; title: string; body: string; format: string; pinned: number; internal: number; color: string; priority: number;
   created_by: string; created_by_name: string; created_at: string; updated_by_name: string; updated_at: string;
 }
 
@@ -20,8 +20,14 @@ const bodyOf = (r: { body: string; format?: string }) => (r.format === 'md' ? md
 /** Text aus einer älteren Fassung (kann noch Markdown sein) */
 const asHtml = (s: string) => (isHtml(s) ? cleanHtml(s) : mdToHtml(s));
 
+/** Farben wie bei Google Notizen (leer = Standard) */
+const NOTE_COLORS = ['', 'rot', 'orange', 'gelb', 'gruen', 'tuerkis', 'blau', 'lila', 'grau'] as const;
+const color = z.enum(NOTE_COLORS);
+/** Priorität: 0 keine, 1 niedrig, 2 mittel, 3 hoch */
+const priority = z.number().int().min(0).max(3);
+
 const toNote = (r: NoteRow) => ({
-  id: r.id, title: r.title, body: bodyOf(r), pinned: !!r.pinned, internal: !!r.internal,
+  id: r.id, title: r.title, body: bodyOf(r), pinned: !!r.pinned, internal: !!r.internal, color: r.color, priority: r.priority,
   createdBy: r.created_by, createdByName: r.created_by_name, createdAt: r.created_at, updatedByName: r.updated_by_name, updatedAt: r.updated_at
 });
 
@@ -29,7 +35,9 @@ const noteInput = z.object({
   title: z.string().trim().max(200).default(''),
   body: z.string().max(200_000).default(''),
   pinned: z.boolean().default(false),
-  internal: z.boolean().default(false)
+  internal: z.boolean().default(false),
+  color: color.default(''),
+  priority: priority.default(0)
 });
 /** Ändern: alle Felder optional und ohne Standardwerte (sonst würden fehlende Felder überschrieben) */
 const noteUpdate = z.object({
@@ -37,13 +45,15 @@ const noteUpdate = z.object({
   body: z.string().max(200_000).optional(),
   pinned: z.boolean().optional(),
   internal: z.boolean().optional(),
+  color: color.optional(),
+  priority: priority.optional(),
   /** Stand, auf dem die Änderung beruht (Schutz gegen Überschreiben) */
   baseUpdatedAt: z.string().optional()
 });
 
 const isStaff = (p: Principal) => p.kind === 'user';
 /** Was im Verlauf von einer Notiz gespeichert wird */
-const snapshot = (n: NoteRow) => ({ title: n.title, body: bodyOf(n), pinned: !!n.pinned, internal: !!n.internal });
+const snapshot = (n: NoteRow) => ({ title: n.title, body: bodyOf(n), pinned: !!n.pinned, internal: !!n.internal, color: n.color, priority: n.priority });
 type Snapshot = ReturnType<typeof snapshot>;
 const who = (p: Principal) => p.name || p.email;
 
@@ -65,6 +75,10 @@ export default defineServerModule({
   }, {
     id: '002-html',
     sql: `ALTER TABLE m_notes_notes ADD COLUMN format TEXT NOT NULL DEFAULT 'md'`
+  }, {
+    id: '003-color-priority',
+    sql: `ALTER TABLE m_notes_notes ADD COLUMN color TEXT NOT NULL DEFAULT '';
+    ALTER TABLE m_notes_notes ADD COLUMN priority INTEGER NOT NULL DEFAULT 0`
   }],
 
   routes(r, ctx) {
@@ -78,7 +92,7 @@ export default defineServerModule({
 
     r.get('/notes', { level: 'view' }, (req) => {
       const rows = ctx.db.all<NoteRow>(`SELECT * FROM m_notes_notes WHERE project_id = ? ${isStaff(req.principal) ? '' : 'AND internal = 0'}
-        ORDER BY pinned DESC, updated_at DESC`, req.projectId);
+        ORDER BY pinned DESC, priority DESC, updated_at DESC`, req.projectId);
       return rows.map(toNote);
     });
 
@@ -88,9 +102,9 @@ export default defineServerModule({
       const now = new Date().toISOString();
       const id = newId();
       const b = req.body;
-      ctx.db.run(`INSERT INTO m_notes_notes (id, project_id, title, body, format, pinned, internal, created_by, created_by_name, created_at, updated_by_name, updated_at)
-        VALUES (?, ?, ?, ?, 'html', ?, ?, ?, ?, ?, ?, ?)`, id, req.projectId, b.title || 'Ohne Titel', cleanHtml(b.body), +b.pinned,
-        isStaff(req.principal) ? +b.internal : 0, req.principal.id, who(req.principal), now, who(req.principal), now);
+      ctx.db.run(`INSERT INTO m_notes_notes (id, project_id, title, body, format, pinned, internal, color, priority, created_by, created_by_name, created_at, updated_by_name, updated_at)
+        VALUES (?, ?, ?, ?, 'html', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.projectId, b.title || 'Ohne Titel', cleanHtml(b.body), +b.pinned,
+        isStaff(req.principal) ? +b.internal : 0, b.color, b.priority, req.principal.id, who(req.principal), now, who(req.principal), now);
       ctx.audit.log(req, 'note.created', { id, title: b.title });
       const created = load(req.projectId, id, req.principal);
       ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: id, data: snapshot(created), byName: who(req.principal), note: 'Angelegt' });
@@ -104,9 +118,9 @@ export default defineServerModule({
       assertFresh(b.baseUpdatedAt, { updatedAt: n.updated_at, updatedByName: n.updated_by_name });
       // Ohne neuen Text bleibt das Format; mit neuem Text ist es ab jetzt immer HTML
       ctx.db.run(`UPDATE m_notes_notes SET title = COALESCE(?, title), body = COALESCE(?, body), format = CASE WHEN ? IS NULL THEN format ELSE 'html' END,
-        pinned = COALESCE(?, pinned), internal = COALESCE(?, internal), updated_by_name = ?, updated_at = ? WHERE id = ?`,
+        pinned = COALESCE(?, pinned), internal = COALESCE(?, internal), color = COALESCE(?, color), priority = COALESCE(?, priority), updated_by_name = ?, updated_at = ? WHERE id = ?`,
         b.title ?? null, b.body === undefined ? null : cleanHtml(b.body), b.body === undefined ? null : 1, b.pinned === undefined ? null : +b.pinned,
-        b.internal === undefined || !isStaff(req.principal) ? null : +b.internal, who(req.principal), nextStamp(n.updated_at), n.id);
+        b.internal === undefined || !isStaff(req.principal) ? null : +b.internal, b.color ?? null, b.priority ?? null, who(req.principal), nextStamp(n.updated_at), n.id);
       ctx.audit.log(req, 'note.updated', { id: n.id });
       const updated = load(req.projectId, n.id, req.principal);
       ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: n.id, data: snapshot(updated), byName: who(req.principal) });
@@ -137,8 +151,8 @@ export default defineServerModule({
       const rev = ctx.history.get<Snapshot>(req.projectId, 'note', n.id, req.params.rid);
       if (!rev || (!isStaff(req.principal) && rev.data.internal)) throw notFound('Fassung nicht gefunden.');
       const d = rev.data;
-      ctx.db.run(`UPDATE m_notes_notes SET title = ?, body = ?, format = 'html', pinned = ?, internal = ?, updated_by_name = ?, updated_at = ? WHERE id = ?`,
-        d.title, asHtml(d.body), +d.pinned, isStaff(req.principal) ? +d.internal : n.internal, who(req.principal), nextStamp(n.updated_at), n.id);
+      ctx.db.run(`UPDATE m_notes_notes SET title = ?, body = ?, format = 'html', pinned = ?, internal = ?, color = ?, priority = ?, updated_by_name = ?, updated_at = ? WHERE id = ?`,
+        d.title, asHtml(d.body), +d.pinned, isStaff(req.principal) ? +d.internal : n.internal, d.color ?? n.color, d.priority ?? n.priority, who(req.principal), nextStamp(n.updated_at), n.id);
       const restored = load(req.projectId, n.id, req.principal);
       ctx.history.record({ projectId: req.projectId, kind: 'note', entityId: n.id, data: snapshot(restored), byName: who(req.principal), note: `Wiederhergestellt (Fassung vom ${new Date(rev.createdAt).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' })})` });
       ctx.audit.log(req, 'note.restored', { id: n.id, revision: rev.id });
@@ -174,7 +188,7 @@ export default defineServerModule({
   },
 
   assistantContext(projectId, ctx) {
-    const rows = ctx.db.all<NoteRow>('SELECT title, body, format FROM m_notes_notes WHERE project_id = ? ORDER BY pinned DESC, updated_at DESC LIMIT 5', projectId);
+    const rows = ctx.db.all<NoteRow>('SELECT title, body, format FROM m_notes_notes WHERE project_id = ? ORDER BY pinned DESC, priority DESC, updated_at DESC LIMIT 5', projectId);
     if (!rows.length) return '';
     return 'Notizen:\n' + rows.map((r) => `- ${r.title}: ${textOf(bodyOf(r)).replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
   }

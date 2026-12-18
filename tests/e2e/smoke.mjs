@@ -125,10 +125,11 @@ try {
   await page.getByRole('tab', { name: 'Fragebögen' }).click();
   await page.getByRole('button', { name: 'Neuer Fragebogen' }).click();
   await page.getByRole('button', { name: 'Leer beginnen' }).click();
-  await page.getByRole('button', { name: '+ Kurze Antwort' }).click();
-  await page.getByRole('textbox', { name: 'Frage', exact: true }).first().fill('Wie heißt Ihr Unternehmen?');
-  await page.getByRole('button', { name: '+ Eine Auswahl' }).click();
-  await page.getByRole('textbox', { name: 'Frage', exact: true }).nth(1).fill('Was ist das Ziel?');
+  await page.locator('.qb-tile', { hasText: 'Kurze Antwort' }).click();
+  await page.getByRole('textbox', { name: 'Frage', exact: true }).fill('Wie heißt Ihr Unternehmen?');
+  await page.getByRole('tab', { name: 'Elemente' }).click();
+  await page.locator('.qb-tile', { hasText: 'Eine Auswahl' }).click();
+  await page.getByRole('textbox', { name: 'Frage', exact: true }).fill('Was ist das Ziel?');
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   await page.locator('.toast', { hasText: 'Gespeichert' }).waitFor();
   await page.screenshot({ path: `${OUT}/03-fragebogen-baukasten.png`, fullPage: true });

@@ -27,6 +27,27 @@ describe('Notizen', () => {
     expect((await a.get(`${base(p.id)}/notes/${n.json.id}`)).status).toBe(404);
   });
 
+  it('Farbe und Priorität: speichern, sortieren, prüfen, im Verlauf', async () => {
+    t = await testApp([notes]);
+    t.user('a@vogele.io', 'admin');
+    const a = await t.login('a@vogele.io');
+    const p = await project(a, ['notes']);
+    await a.post(`${base(p.id)}/notes`, { title: 'Normal' });
+    const hoch = (await a.post(`${base(p.id)}/notes`, { title: 'Wichtig', color: 'rot', priority: 3 })).json;
+    await a.post(`${base(p.id)}/notes`, { title: 'Mittel', priority: 2 });
+    expect(hoch).toMatchObject({ color: 'rot', priority: 3 });
+    // Sortierung: Priorität vor Datum
+    expect((await a.get(`${base(p.id)}/notes`)).json.map((x: any) => x.title)).toEqual(['Wichtig', 'Mittel', 'Normal']);
+    expect((await a.post(`${base(p.id)}/notes`, { title: 'x', color: 'pink' })).status).toBe(400);
+    expect((await a.post(`${base(p.id)}/notes`, { title: 'x', priority: 7 })).status).toBe(400);
+    // Nur Farbe ändern lässt den Rest unberührt
+    const u = (await a.put(`${base(p.id)}/notes/${hoch.id}`, { color: 'blau' })).json;
+    expect(u).toMatchObject({ color: 'blau', priority: 3, title: 'Wichtig' });
+    const revs = (await a.get(`${base(p.id)}/notes/${hoch.id}/history`)).json;
+    const first = revs[revs.length - 1].id;
+    expect((await a.post(`${base(p.id)}/notes/${hoch.id}/restore/${first}`, {})).json.color).toBe('rot');
+  });
+
   it('speichert bereinigtes HTML mit Listen und Checklisten', async () => {
     t = await testApp([notes]);
     t.user('a@vogele.io', 'admin');
