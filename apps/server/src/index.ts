@@ -16,7 +16,10 @@ const { app, core, bootstrapped } = await buildApp(config, serverModules);
 if (core.migrated.length) core.log('Datenbank aktualisiert', { migrations: core.migrated });
 if (demo) await seedDemo(app, core);
 else remindSetup(core, bootstrapped);
-await app.listen({ port: config.port, host: config.host });
+// Ohne HOST auf IPv4 und IPv6 lauschen: Unter Windows löst „localhost“ zuerst nach ::1 auf,
+// ein reiner IPv4-Server macht dann jede Anfrage spürbar langsamer. Fällt ohne IPv6 auf IPv4 zurück.
+if (config.host) await app.listen({ port: config.port, host: config.host });
+else await app.listen({ port: config.port, host: '::' }).catch(() => app.listen({ port: config.port, host: '0.0.0.0' }));
 core.log(`VOGELE Workspace ${config.version} läuft`, { url: config.publicUrl, port: config.port });
 
 // Tägliche Wartung (Sitzungen, Löschfristen der Module). Erster Lauf eine Minute nach dem Start.

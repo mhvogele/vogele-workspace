@@ -2,7 +2,8 @@
  * Anwesenheit: meldet alle 15 Sekunden „ich habe X offen“ und zeigt, wer sonst gerade da ist.
  * Die Meldefunktion kommt aus den Modul-Props (`presence`), damit dieses Paket keine API kennt.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { ViewActive } from './index';
 
 export interface Viewer { key: string; name: string; kind: 'user' | 'guest'; editing: boolean; since: string }
 type Beat = (resource: string, opts?: { editing?: boolean; leave?: boolean }) => Promise<Viewer[]>;
@@ -10,7 +11,10 @@ type Beat = (resource: string, opts?: { editing?: boolean; leave?: boolean }) =>
 export const PRESENCE_INTERVAL_MS = 15_000;
 
 /** Meldet Anwesenheit für `resource` (null = nichts offen) und liefert die anderen Anwesenden. */
-export function usePresence(beat: Beat | undefined, resource: string | null, editing = false): Viewer[] {
+export function usePresence(beat: Beat | undefined, resourceIn: string | null, editing = false): Viewer[] {
+  // Ansicht im Hintergrund: abmelden, als wäre nichts offen
+  const active = useContext(ViewActive);
+  const resource = active ? resourceIn : null;
   const [viewers, setViewers] = useState<Viewer[]>([]);
   // Funktion und Bearbeiten-Status über Refs: die Shell erzeugt `beat` bei jedem Rendern neu.
   const beatRef = useRef(beat);

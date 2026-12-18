@@ -141,7 +141,7 @@ try {
   await page.getByRole('tab', { name: 'Freigaben' }).click();
   await page.getByRole('button', { name: 'Neue Freigabe' }).click();
   await page.getByLabel('Titel').fill('Logo Variante A');
-  await page.locator('input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+  await page.locator('.module-view:not([hidden]) input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
   await page.getByRole('button', { name: 'Anlegen' }).click();
   await page.getByRole('button', { name: 'V1' }).waitFor();
 

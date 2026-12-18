@@ -2,7 +2,7 @@
  * Gemeinsame Bausteine der Oberfläche im VOGELE-Look.
  * Shell und Module benutzen nur diese Bausteine, damit alles gleich aussieht.
  */
-import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type Ref, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type Ref, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, createContext, useContext } from 'react';
 
 /** Farben aus der Palette „SB 2026“ (auch für Projekte) */
 export const PALETTE = ['#2d3f54', '#004c94', '#3c93fa', '#028183', '#1dbd8e', '#73cc80'];
@@ -97,6 +97,13 @@ export function CopyField({ value, label = 'Link' }: { value: string; label?: st
 }
 
 /** Lädt Daten und bietet `reload`. */
+/**
+ * Ist die Ansicht gerade sichtbar? Die Shell hält besuchte Modul-Ansichten im Hintergrund
+ * offen (schneller Tab-Wechsel) und setzt hier `false`. Beim Zurückkehren laden alle
+ * `useLoad` still neu, ohne die alten Daten vorher wegzuwerfen.
+ */
+export const ViewActive = createContext(true);
+
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -109,6 +116,10 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void reload(); }, deps);
+  // Wieder sichtbar geworden: im Hintergrund auffrischen
+  const active = useContext(ViewActive);
+  const wasActive = useRef(active);
+  useEffect(() => { if (active && !wasActive.current) void reload(); wasActive.current = active; }, [active, reload]);
   return { data, error, loading, reload, setData };
 }
 

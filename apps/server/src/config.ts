@@ -49,7 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
   const here = path.dirname(fileURLToPath(import.meta.url));
   const cfg: Config = {
     port: Number(env.PORT ?? 3000),
-    host: env.HOST ?? '0.0.0.0',
+    host: env.HOST ?? '',
     dataDir: path.resolve(env.DATA_DIR ?? './data'),
     appSecret: env.APP_SECRET ?? 'dev-secret-bitte-im-betrieb-ersetzen-0123456789',
     adminEmail: (env.ADMIN_EMAIL ?? '').trim().toLowerCase(),
